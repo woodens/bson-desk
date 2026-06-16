@@ -1,0 +1,362 @@
+html {
+  background: #f5f7fb;
+  color: #1d2633;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+#app {
+  height: 100vh;
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 244px 260px minmax(420px, 1fr);
+  height: 100vh;
+  min-width: 924px;
+  overflow: hidden;
+  background: #f5f7fb;
+}
+
+.connection-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  padding: 16px;
+  color: #f7fbff;
+  background: #172131;
+  border-right: 1px solid #26364a;
+}
+
+.brand-block {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  color: #08131f;
+  font-weight: 800;
+  background: #36d399;
+}
+
+.brand-block h1 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.brand-block p {
+  margin: 3px 0 0;
+  color: #94a6ba;
+  font-size: 12px;
+}
+
+.rail-section,
+.tree-group {
+  display: grid;
+  gap: 8px;
+}
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #b9c7d6;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+}
+
+.icon-button:hover {
+  border-color: #42566f;
+  background: #223248;
+}
+
+.connection-item {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #e8f0fa;
+  text-align: left;
+  background: transparent;
+}
+
+.connection-item.active {
+  border-color: #2eaf8f;
+  background: #20354a;
+}
+
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.status-dot.connected {
+  background: #36d399;
+}
+
+.status-dot.idle {
+  background: #7e8ea2;
+}
+
+.connection-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection-meta {
+  color: #9fb0c3;
+  font-size: 12px;
+}
+
+.connection-tree {
+  min-width: 0;
+  padding: 14px;
+  background: #edf2f7;
+  border-right: 1px solid #d5dee8;
+}
+
+.tree-toolbar {
+  display: grid;
+  grid-template-columns: 1fr 32px;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.tree-toolbar input {
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #ccd7e3;
+  border-radius: 6px;
+  color: #1e2938;
+  background: #ffffff;
+}
+
+.tree-database {
+  margin-top: 4px;
+  color: #4b5c70;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.tree-collection {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #253344;
+  text-align: left;
+  background: transparent;
+}
+
+.tree-collection:hover,
+.tree-collection.selected {
+  border-color: #bdd2e7;
+  background: #ffffff;
+}
+
+.workspace {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) 34px;
+  min-width: 0;
+  background: #ffffff;
+}
+
+.workspace-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 76px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.workspace-header h2,
+.eyebrow {
+  margin: 0;
+}
+
+.workspace-header h2 {
+  margin-top: 3px;
+  font-size: 22px;
+}
+
+.eyebrow {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.header-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.header-actions button,
+.query-strip button,
+.workspace-tabs button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #233044;
+  background: #ffffff;
+}
+
+.header-actions button:first-child,
+.query-strip button {
+  border-color: #2367d1;
+  color: #ffffff;
+  background: #2367d1;
+}
+
+.header-actions .danger {
+  border-color: #f1c8c6;
+  color: #a23a35;
+  background: #fff5f4;
+}
+
+.workspace-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 45px;
+  padding: 0 18px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.workspace-tabs button {
+  border-color: transparent;
+  color: #526174;
+}
+
+.workspace-tabs button.active {
+  color: #0f766e;
+  background: #e7f8f4;
+}
+
+.document-stage {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  padding: 14px 18px;
+  background: #f8fafc;
+}
+
+.query-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 74px;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.query-strip code {
+  min-width: 0;
+  overflow: hidden;
+  padding: 10px 12px;
+  border: 1px solid #dae3ee;
+  border-radius: 7px;
+  color: #233044;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: #ffffff;
+}
+
+.document-grid {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-height: 0;
+  overflow: auto;
+}
+
+.document-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  min-height: 126px;
+  border: 1px solid #dce5ef;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.document-row.selected {
+  border-color: #8dd9c5;
+}
+
+.row-index {
+  display: grid;
+  place-items: start center;
+  padding-top: 14px;
+  color: #77869a;
+  border-right: 1px solid #edf2f7;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.document-row pre {
+  min-width: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 13px 14px;
+  color: #172131;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 18px;
+  padding: 0 18px;
+  color: #64748b;
+  border-top: 1px solid #e2e8f0;
+  font-size: 12px;
+}
