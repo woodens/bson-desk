@@ -3,16 +3,30 @@ package main
 import (
 	"context"
 	"fmt"
+
+	"bson-desk/internal/connection"
+	"bson-desk/internal/vault"
 )
 
 // App struct
 type App struct {
-	ctx context.Context
+	ctx         context.Context
+	connections *connection.Manager
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
-	return &App{}
+	return NewAppWithManager(connection.NewManager(vault.NewMemory(), nil))
+}
+
+func NewAppWithManager(manager *connection.Manager) *App {
+	if manager == nil {
+		manager = connection.NewManager(vault.NewMemory(), nil)
+	}
+
+	return &App{
+		connections: manager,
+	}
 }
 
 // startup is called when the app starts. The context is saved
@@ -24,4 +38,40 @@ func (a *App) startup(ctx context.Context) {
 // Greet returns a greeting for the given name
 func (a *App) Greet(name string) string {
 	return fmt.Sprintf("Hello %s, It's show time!", name)
+}
+
+func (a *App) ListConnections() []connection.SavedConnection {
+	return a.connections.ListConnections()
+}
+
+func (a *App) SaveConnection(input connection.SaveConnectionInput) (connection.SavedConnection, error) {
+	return a.connections.SaveConnection(a.operationContext(), input)
+}
+
+func (a *App) Connect(id string) error {
+	return a.connections.Connect(a.operationContext(), id)
+}
+
+func (a *App) Disconnect(id string) error {
+	return a.connections.Disconnect(a.operationContext(), id)
+}
+
+func (a *App) Ping(id string) error {
+	return a.connections.Ping(a.operationContext(), id)
+}
+
+func (a *App) ListDatabases(id string) ([]string, error) {
+	return a.connections.ListDatabases(a.operationContext(), id)
+}
+
+func (a *App) ListCollections(id string, database string) ([]string, error) {
+	return a.connections.ListCollections(a.operationContext(), id, database)
+}
+
+func (a *App) operationContext() context.Context {
+	if a.ctx != nil {
+		return a.ctx
+	}
+
+	return context.Background()
 }
