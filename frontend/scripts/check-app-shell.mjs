@@ -14,6 +14,15 @@ const requiredSnippets = [
   'workspace-tabs',
   'document-stage',
   'Studio Utility',
+  'activeTab',
+  '@click="selectTab(',
+  '@click="selectConnection(',
+  '@click="selectCollection(',
+  '@click="runQuery"',
+  '@click="openInsert"',
+  '@click="exportDocuments"',
+  '@click="openDeletePreview"',
+  'role="status"',
 ];
 
 const missing = requiredSnippets.filter((snippet) => !appVue.includes(snippet));
