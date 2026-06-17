@@ -1,0 +1,935 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BSON Desk Navicat-inspired MongoDB Workbench</title>
+  <style>
+    :root {
+      --bg: #eef2f6;
+      --panel: #ffffff;
+      --panel-soft: #f7f9fc;
+      --line: #d8e0ea;
+      --line-strong: #bac7d7;
+      --text: #17202c;
+      --muted: #657487;
+      --rail: #152033;
+      --rail-2: #1d2b42;
+      --accent: #2167d2;
+      --accent-soft: #e7f0ff;
+      --green: #1b9b73;
+      --yellow: #b87800;
+      --red: #c2413c;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      color: var(--text);
+      background: var(--bg);
+      font-family: var(--sans);
+      letter-spacing: 0;
+    }
+
+    button, input, textarea, select { font: inherit; }
+
+    button {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--panel);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    button:hover { border-color: var(--line-strong); }
+
+    .app {
+      display: grid;
+      grid-template-rows: 34px 44px minmax(0, 1fr) 30px;
+      height: 100vh;
+      min-width: 1180px;
+      overflow: hidden;
+    }
+
+    .menu {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfcfe;
+      font-size: 13px;
+    }
+
+    .menu strong { margin-right: 8px; font-size: 14px; }
+    .menu span { color: #334155; }
+
+    .commandbar {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 12px;
+      align-items: center;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+    }
+
+    .commandbar .left, .commandbar .right {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .tool {
+      height: 30px;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .tool.primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: white;
+    }
+
+    .tool.danger {
+      border-color: #f3b5b1;
+      color: var(--red);
+      background: #fff5f4;
+    }
+
+    .palette {
+      height: 30px;
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      color: var(--muted);
+      background: var(--panel-soft);
+      font-size: 13px;
+    }
+
+    .main {
+      display: grid;
+      grid-template-columns: 212px 260px minmax(520px, 1fr) 286px;
+      min-height: 0;
+    }
+
+    .rail {
+      min-width: 0;
+      padding: 14px;
+      color: #e8f0fb;
+      background: var(--rail);
+      border-right: 1px solid #24344d;
+    }
+
+    .brand {
+      display: grid;
+      grid-template-columns: 38px 1fr;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+
+    .mark {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      color: #ffffff;
+      background: linear-gradient(135deg, #2167d2, #16a384);
+      font-weight: 800;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 17px;
+      line-height: 1.1;
+    }
+
+    .brand p {
+      margin: 3px 0 0;
+      color: #9fb1c8;
+      font-size: 12px;
+    }
+
+    .rail-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 18px 0 8px;
+      color: #aab9cc;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .conn {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 10px 1fr auto;
+      gap: 8px;
+      align-items: center;
+      min-height: 42px;
+      margin-bottom: 6px;
+      padding: 7px 8px;
+      border-color: transparent;
+      text-align: left;
+      color: #e8f0fb;
+      background: transparent;
+    }
+
+    .conn.active {
+      border-color: #365274;
+      background: var(--rail-2);
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #7b8796;
+    }
+
+    .dot.live { background: var(--green); }
+    .dot.warn { background: var(--yellow); }
+
+    .conn b {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13px;
+    }
+
+    .conn small { color: #9fb1c8; }
+
+    .tree {
+      min-width: 0;
+      padding: 12px;
+      border-right: 1px solid var(--line);
+      background: #f3f6fa;
+      overflow: auto;
+    }
+
+    .tree-search {
+      display: grid;
+      grid-template-columns: 1fr 32px;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .tree-search input {
+      width: 100%;
+      height: 32px;
+      padding: 0 9px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--panel);
+    }
+
+    .db {
+      margin-top: 12px;
+      color: #526174;
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+
+    .node {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      width: 100%;
+      min-height: 30px;
+      margin: 3px 0;
+      padding: 0 8px;
+      border-color: transparent;
+      background: transparent;
+      text-align: left;
+    }
+
+    .node.active {
+      border-color: #b9c9dc;
+      background: var(--panel);
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-rows: auto auto auto minmax(0, 1fr);
+      min-width: 0;
+      border-right: 1px solid var(--line);
+      background: var(--panel);
+    }
+
+    .header {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .crumb {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 5px;
+    }
+
+    .header h2 {
+      margin: 0;
+      font-size: 20px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 4px;
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfcfe;
+    }
+
+    .tabs button, .views button {
+      height: 30px;
+      padding: 0 10px;
+      border-color: transparent;
+      color: var(--muted);
+      background: transparent;
+    }
+
+    .tabs button.active, .views button.active {
+      color: var(--accent);
+      border-color: #bdd3f8;
+      background: var(--accent-soft);
+    }
+
+    .query {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 96px 90px;
+      gap: 8px;
+      align-items: start;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      background: #f8fafc;
+    }
+
+    .query textarea {
+      width: 100%;
+      min-height: 58px;
+      resize: none;
+      padding: 9px 10px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text);
+      background: var(--panel);
+    }
+
+    .query .stack {
+      display: grid;
+      gap: 6px;
+    }
+
+    .stage {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      min-height: 0;
+      padding: 10px 14px 12px;
+      background: var(--panel-soft);
+    }
+
+    .views {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+
+    .view-body {
+      min-height: 0;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      padding: 8px 9px;
+      border-bottom: 1px solid #edf1f6;
+      border-right: 1px solid #edf1f6;
+      text-align: left;
+      vertical-align: top;
+      white-space: nowrap;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      color: #425166;
+      background: #f4f7fb;
+      font-size: 12px;
+    }
+
+    td code {
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .cell-object {
+      color: var(--accent);
+      background: #eef5ff;
+      border-radius: 4px;
+      padding: 2px 5px;
+    }
+
+    .tree-doc {
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.8;
+    }
+
+    .tree-doc .indent { margin-left: 22px; }
+    .tree-doc .type { color: var(--muted); }
+    .tree-doc .path { color: #075985; }
+
+    .json-doc {
+      margin: 0;
+      padding: 13px 14px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.65;
+      white-space: pre;
+    }
+
+    .inspector {
+      min-width: 0;
+      padding: 12px;
+      background: #fbfcfe;
+      overflow: auto;
+    }
+
+    .card {
+      margin-bottom: 10px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+    }
+
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 13px;
+    }
+
+    .card p, .card li {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .card ul {
+      margin: 0;
+      padding-left: 16px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 22px;
+      margin: 2px 4px 2px 0;
+      padding: 0 7px;
+      border-radius: 999px;
+      color: #114b3c;
+      background: #dff7ee;
+      font-size: 12px;
+    }
+
+    .status {
+      display: grid;
+      grid-template-columns: 1fr auto auto auto auto;
+      gap: 14px;
+      align-items: center;
+      min-width: 0;
+      padding: 0 12px;
+      border-top: 1px solid var(--line);
+      background: #fbfcfe;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 78px 0 30px;
+      display: none;
+      place-items: center;
+      background: rgba(15, 23, 42, .18);
+    }
+
+    .modal-backdrop.open { display: grid; }
+
+    .modal {
+      width: min(760px, calc(100vw - 80px));
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      box-shadow: 0 22px 70px rgba(15, 23, 42, .28);
+      background: var(--panel);
+      overflow: hidden;
+    }
+
+    .modal header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .modal header h2 {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .wizard {
+      display: grid;
+      grid-template-columns: 190px 1fr;
+      min-height: 360px;
+    }
+
+    .steps {
+      padding: 12px;
+      border-right: 1px solid var(--line);
+      background: #f6f8fb;
+    }
+
+    .step {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      min-height: 32px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .step.active { color: var(--accent); font-weight: 700; }
+
+    .step span {
+      display: grid;
+      place-items: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      font-size: 11px;
+    }
+
+    .step.active span { color: white; background: var(--accent); }
+
+    .wizard-body {
+      padding: 14px;
+    }
+
+    .wizard-body h3 {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+
+    .summary {
+      display: grid;
+      gap: 8px;
+      margin: 10px 0;
+    }
+
+    .summary div {
+      display: flex;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fbfcfe;
+      font-size: 13px;
+    }
+
+    .token {
+      margin-top: 12px;
+      padding: 10px;
+      border: 1px solid #f1b7b3;
+      border-radius: 8px;
+      background: #fff7f6;
+    }
+
+    .token code { font-family: var(--mono); }
+
+    .token input {
+      width: 100%;
+      height: 32px;
+      margin-top: 8px;
+      padding: 0 9px;
+      border: 1px solid #e8a39e;
+      border-radius: 6px;
+    }
+
+    .modal footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 10px 14px;
+      border-top: 1px solid var(--line);
+      background: #fbfcfe;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <nav class="menu" aria-label="Application menu">
+      <strong>BSON Desk</strong>
+      <span>File</span>
+      <span>Edit</span>
+      <span>View</span>
+      <span>Tools</span>
+      <span>Maintenance</span>
+      <span>Help</span>
+    </nav>
+
+    <section class="commandbar" aria-label="Command bar">
+      <div class="left">
+        <button class="tool primary">Run</button>
+        <button class="tool">Save</button>
+        <button class="tool">Stop</button>
+        <button class="tool">Find</button>
+        <button class="tool" id="openDump">Dump Script</button>
+        <button class="tool" id="openImport">Import</button>
+        <button class="tool">Export</button>
+        <button class="tool danger" id="openDrop">Drop</button>
+      </div>
+      <div class="palette">Command Palette: type "mongo", "dump", "grid", "find database"...</div>
+      <div class="right">
+        <button class="tool">CLI</button>
+        <button class="tool">More</button>
+      </div>
+    </section>
+
+    <main class="main">
+      <aside class="rail">
+        <div class="brand">
+          <div class="mark">BD</div>
+          <div>
+            <h1>BSON Desk</h1>
+            <p>MongoDB workbench</p>
+          </div>
+        </div>
+
+        <div class="rail-title"><span>Connections</span><span>+</span></div>
+        <button class="conn active">
+          <span class="dot live"></span>
+          <b>Local MongoDB</b>
+          <small>7.0</small>
+        </button>
+        <button class="conn">
+          <span class="dot"></span>
+          <b>Atlas Demo</b>
+          <small>idle</small>
+        </button>
+        <button class="conn">
+          <span class="dot warn"></span>
+          <b>Staging SSH</b>
+          <small>ssh</small>
+        </button>
+
+        <div class="rail-title"><span>Recent</span></div>
+        <button class="conn">
+          <span class="dot"></span>
+          <b>sample_mflix.movies</b>
+          <small>grid</small>
+        </button>
+      </aside>
+
+      <aside class="tree">
+        <div class="tree-search">
+          <input aria-label="Search collections" value="sample" />
+          <button title="Refresh">R</button>
+        </div>
+
+        <div class="db">sample_mflix</div>
+        <button class="node active"><span>▦</span><span>movies</span></button>
+        <button class="node"><span>▦</span><span>comments</span></button>
+        <button class="node"><span>▦</span><span>users</span></button>
+        <button class="node"><span>◇</span><span>sessions_view</span></button>
+
+        <div class="db">admin</div>
+        <button class="node"><span>▦</span><span>system.version</span></button>
+
+        <div class="db">local</div>
+        <button class="node"><span>▦</span><span>startup_log</span></button>
+      </aside>
+
+      <section class="workspace">
+        <header class="header">
+          <div class="crumb">Local MongoDB / sample_mflix / movies</div>
+          <div class="header-row">
+            <h2>movies</h2>
+            <div>
+              <button class="tool">Insert</button>
+              <button class="tool">Duplicate</button>
+              <button class="tool">Explain</button>
+            </div>
+          </div>
+        </header>
+
+        <nav class="tabs" aria-label="Workspace tabs">
+          <button class="active">Documents</button>
+          <button>Indexes</button>
+          <button>Validation</button>
+          <button>Stats</button>
+          <button>History</button>
+        </nav>
+
+        <section class="query">
+          <textarea spellcheck="false">{ "year": { "$gte": 2000 }, "genres": "Drama" }
+projection: { "title": 1, "year": 1, "genres": 1 }
+sort: { "year": -1 }   limit: 100</textarea>
+          <div class="stack">
+            <button class="tool primary">Run</button>
+            <button class="tool">Explain</button>
+          </div>
+          <div class="stack">
+            <button class="tool">Save Query</button>
+            <button class="tool">History</button>
+          </div>
+        </section>
+
+        <section class="stage">
+          <div class="views" aria-label="View switcher">
+            <button class="active" data-view="grid">Grid</button>
+            <button data-view="tree">Tree</button>
+            <button data-view="json">JSON</button>
+          </div>
+
+          <div class="view-body" id="gridView">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>_id</th>
+                  <th>title</th>
+                  <th>year</th>
+                  <th>genres</th>
+                  <th>runtime</th>
+                  <th>imdb.rating</th>
+                  <th>updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>1</td>
+                  <td><code>573a1390...</code></td>
+                  <td>Back to the Future</td>
+                  <td>1985</td>
+                  <td><span class="cell-object">[3 items]</span></td>
+                  <td>116</td>
+                  <td>8.5</td>
+                  <td><code>Date("2026-05-14")</code></td>
+                </tr>
+                <tr>
+                  <td>2</td>
+                  <td><code>573a1394...</code></td>
+                  <td>Spirited Away</td>
+                  <td>2001</td>
+                  <td><span class="cell-object">[2 items]</span></td>
+                  <td>125</td>
+                  <td>8.6</td>
+                  <td><code>Date("2026-05-18")</code></td>
+                </tr>
+                <tr>
+                  <td>3</td>
+                  <td><code>573a13af...</code></td>
+                  <td>Arrival</td>
+                  <td>2016</td>
+                  <td><span class="cell-object">[3 items]</span></td>
+                  <td>116</td>
+                  <td>7.9</td>
+                  <td><code>Date("2026-06-01")</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="view-body" id="treeView" hidden>
+            <div class="tree-doc">
+              <div><span class="path">_id</span> <span class="type">ObjectId</span> <code>573a1390f29313caabcd42e8</code></div>
+              <div><span class="path">title</span> <span class="type">String</span> "Back to the Future"</div>
+              <div><span class="path">year</span> <span class="type">Number</span> 1985</div>
+              <div><span class="path">genres</span> <span class="type">Array[3]</span></div>
+              <div class="indent"><span class="path">genres[0]</span> "Adventure"</div>
+              <div class="indent"><span class="path">genres[1]</span> "Comedy"</div>
+              <div class="indent"><span class="path">genres[2]</span> "Sci-Fi"</div>
+              <div><span class="path">imdb</span> <span class="type">Object</span></div>
+              <div class="indent"><span class="path">imdb.rating</span> 8.5</div>
+              <div class="indent"><span class="path">imdb.votes</span> 1300000</div>
+            </div>
+          </div>
+
+          <div class="view-body" id="jsonView" hidden>
+            <pre class="json-doc">{
+  "_id": { "$oid": "573a1390f29313caabcd42e8" },
+  "title": "Back to the Future",
+  "year": 1985,
+  "genres": ["Adventure", "Comedy", "Sci-Fi"],
+  "runtime": 116,
+  "imdb": {
+    "rating": 8.5,
+    "votes": 1300000
+  },
+  "updated": { "$date": "2026-05-14T08:00:00Z" }
+}</pre>
+          </div>
+        </section>
+      </section>
+
+      <aside class="inspector">
+        <div class="card">
+          <h3>Selection</h3>
+          <p><b>1 document</b> selected in sample_mflix.movies</p>
+          <span class="pill">ObjectId locked</span>
+          <span class="pill">EJSON valid</span>
+        </div>
+        <div class="card">
+          <h3>Field Types</h3>
+          <ul>
+            <li>title: String, 100%</li>
+            <li>year: Number, 98%</li>
+            <li>genres: Array, 96%</li>
+            <li>imdb.rating: Number, 91%</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Operation Preview</h3>
+          <p>Dangerous operations open here first. Preview shows namespace, affected documents, and required token.</p>
+        </div>
+        <div class="card">
+          <h3>Toolchain</h3>
+          <p>mongodump: found<br />mongorestore: found<br />mongosh: not configured</p>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="status">
+      <span><span class="dot live"></span> Local MongoDB connected</span>
+      <span>sample_mflix.movies</span>
+      <span>100 / 12,420 loaded</span>
+      <span>18 ms</span>
+      <span>MongoDB 7.0</span>
+    </footer>
+  </div>
+
+  <div class="modal-backdrop" id="wizard">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="wizardTitle">
+      <header>
+        <h2 id="wizardTitle">Dump Script Wizard</h2>
+        <button id="closeWizard">Close</button>
+      </header>
+      <div class="wizard">
+        <div class="steps">
+          <div class="step active"><span>1</span> Scope</div>
+          <div class="step active"><span>2</span> Content</div>
+          <div class="step active"><span>3</span> Preview</div>
+          <div class="step"><span>4</span> Confirm</div>
+          <div class="step"><span>5</span> Run</div>
+        </div>
+        <div class="wizard-body">
+          <h3 id="wizardMode">Dump structure and data</h3>
+          <p>Preview before writing any dump files. Credentials are redacted and never printed in task logs.</p>
+          <div class="summary">
+            <div><span>Connection</span><b>Local MongoDB</b></div>
+            <div><span>Namespace</span><b>sample_mflix.movies</b></div>
+            <div><span>Output</span><b>dump/sample_mflix/movies.bson</b></div>
+            <div><span>Estimated documents</span><b>12,420</b></div>
+          </div>
+          <div class="token">
+            Required token: <code id="tokenText">DUMP sample_mflix.movies</code>
+            <input aria-label="Confirmation token" placeholder="Type the token before Run" />
+          </div>
+        </div>
+      </div>
+      <footer>
+        <button id="closeWizard2">Cancel</button>
+        <button class="tool primary">Run Task</button>
+      </footer>
+    </section>
+  </div>
+
+  <script>
+    const viewButtons = document.querySelectorAll(".views button");
+    const views = {
+      grid: document.getElementById("gridView"),
+      tree: document.getElementById("treeView"),
+      json: document.getElementById("jsonView")
+    };
+
+    viewButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        viewButtons.forEach((item) => item.classList.remove("active"));
+        button.classList.add("active");
+        Object.entries(views).forEach(([name, el]) => {
+          el.hidden = name !== button.dataset.view;
+        });
+      });
+    });
+
+    const wizard = document.getElementById("wizard");
+    const title = document.getElementById("wizardTitle");
+    const mode = document.getElementById("wizardMode");
+    const token = document.getElementById("tokenText");
+
+    function openWizard(kind) {
+      if (kind === "import") {
+        title.textContent = "Import Wizard";
+        mode.textContent = "Import Extended JSON into collection";
+        token.textContent = "IMPORT sample_mflix.movies";
+      } else if (kind === "drop") {
+        title.textContent = "Dangerous Operation Preview";
+        mode.textContent = "Drop collection is irreversible without backup";
+        token.textContent = "DROP movies";
+      } else {
+        title.textContent = "Dump Script Wizard";
+        mode.textContent = "Dump structure and data";
+        token.textContent = "DUMP sample_mflix.movies";
+      }
+      wizard.classList.add("open");
+    }
+
+    document.getElementById("openDump").addEventListener("click", () => openWizard("dump"));
+    document.getElementById("openImport").addEventListener("click", () => openWizard("import"));
+    document.getElementById("openDrop").addEventListener("click", () => openWizard("drop"));
+    document.getElementById("closeWizard").addEventListener("click", () => wizard.classList.remove("open"));
+    document.getElementById("closeWizard2").addEventListener("click", () => wizard.classList.remove("open"));
+    wizard.addEventListener("click", (event) => {
+      if (event.target === wizard) wizard.classList.remove("open");
+    });
+  </script>
+</body>
+</html>
