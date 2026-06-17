@@ -49,14 +49,11 @@ button {
 }
 
 .brand-mark {
-  display: grid;
-  place-items: center;
   width: 42px;
   height: 42px;
   border-radius: 8px;
-  color: #08131f;
-  font-weight: 800;
-  background: #36d399;
+  box-shadow: 0 10px 28px rgba(6, 15, 28, 0.32);
+  object-fit: cover;
 }
 
 .brand-block h1 {

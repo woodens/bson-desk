@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title>BSON Desk brand mark</title>
+  <rect width="256" height="256" rx="48" fill="#172131"/>
+  <path d="M76 54h74l30 30v116H76V54z" fill="#f7fbff"/>
+  <path d="M150 54v31h30" fill="#dce7f2"/>
+  <path d="M98 111h60M98 137h60M98 163h42" stroke="#172131" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="83" cy="91" r="17" fill="#36d399"/>
+  <circle cx="177" cy="137" r="17" fill="#3b82f6"/>
+  <circle cx="83" cy="185" r="17" fill="#36d399"/>
+  <path d="M96 98l68 32M96 178l68-34" stroke="#36d399" stroke-width="10" stroke-linecap="round"/>
+</svg>

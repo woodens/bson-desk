@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import brandMark from './assets/brand-mark.svg';
 
 type ConnectionStatus = 'connected' | 'idle';
 type TabId = 'documents' | 'query' | 'indexes' | 'history';
@@ -189,7 +190,7 @@ function runQuery() {
   <main class="app-shell" aria-label="BSON Desk Studio Utility workspace">
     <aside class="connection-rail" aria-label="Connection groups">
       <div class="brand-block">
-        <div class="brand-mark" aria-hidden="true">BD</div>
+        <img class="brand-mark brand-logo" :src="brandMark" alt="" aria-hidden="true" />
         <div>
           <h1>BSON Desk</h1>
           <p>Studio Utility</p>

@@ -1,7 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const appVue = readFileSync(resolve('src/App.vue'), 'utf8');
+const brandMarkPath = resolve('src/assets/brand-mark.svg');
+const appIconPath = resolve('../build/appicon.png');
 
 const requiredSnippets = [
   'BSON Desk',
@@ -23,12 +25,37 @@ const requiredSnippets = [
   '@click="exportDocuments"',
   '@click="openDeletePreview"',
   'role="status"',
+  'brand-mark.svg',
+  'brand-logo',
 ];
 
 const missing = requiredSnippets.filter((snippet) => !appVue.includes(snippet));
+const assetErrors = [];
 
-if (missing.length > 0) {
-  console.error(`Missing app shell snippets: ${missing.join(', ')}`);
+if (!existsSync(brandMarkPath)) {
+  assetErrors.push('src/assets/brand-mark.svg');
+}
+
+if (!existsSync(appIconPath)) {
+  assetErrors.push('../build/appicon.png');
+}
+
+if (appVue.includes('>BD</div>')) {
+  assetErrors.push('brand mark still uses plain BD text');
+}
+
+if (missing.length > 0 || assetErrors.length > 0) {
+  const messages = [];
+
+  if (missing.length > 0) {
+    messages.push(`Missing app shell snippets: ${missing.join(', ')}`);
+  }
+
+  if (assetErrors.length > 0) {
+    messages.push(`Brand asset errors: ${assetErrors.join(', ')}`);
+  }
+
+  console.error(messages.join('\n'));
   process.exit(1);
 }
 
