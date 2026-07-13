@@ -13,6 +13,7 @@ import (
 	"bson-desk/internal/vault"
 
 	"github.com/google/uuid"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 const defaultTimeout = 5 * time.Second
@@ -27,6 +28,7 @@ type Client interface {
 	Disconnect(ctx context.Context) error
 	ListDatabaseNames(ctx context.Context) ([]string, error)
 	ListCollectionNames(ctx context.Context, database string) ([]string, error)
+	FindDocuments(ctx context.Context, database string, collection string, filter any, limit int64) ([]bson.Raw, error)
 }
 
 type Connector func(ctx context.Context, uri string) (Client, error)
@@ -216,6 +218,32 @@ func (manager *Manager) ListCollections(ctx context.Context, id string, database
 	defer cancel()
 
 	return client.ListCollectionNames(timeoutCtx, database)
+}
+
+func (manager *Manager) FindDocuments(
+	ctx context.Context,
+	id string,
+	database string,
+	collection string,
+	filter any,
+	limit int64,
+) ([]bson.Raw, error) {
+	if strings.TrimSpace(database) == "" {
+		return nil, errors.New("database is required")
+	}
+	if strings.TrimSpace(collection) == "" {
+		return nil, errors.New("collection is required")
+	}
+
+	client, err := manager.activeClient(id)
+	if err != nil {
+		return nil, err
+	}
+
+	timeoutCtx, cancel := manager.timeoutContext(ctx)
+	defer cancel()
+
+	return client.FindDocuments(timeoutCtx, database, collection, filter, limit)
 }
 
 func RedactConnectionURI(rawURI string) (string, error) {

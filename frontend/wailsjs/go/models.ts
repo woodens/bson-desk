@@ -39,3 +39,43 @@ export namespace connection {
 
 }
 
+export namespace document {
+
+	export class FindInput {
+	    connectionId: string;
+	    database: string;
+	    collection: string;
+	    filter: string;
+	    limit: number;
+
+	    static createFrom(source: any = {}) {
+	        return new FindInput(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionId = source["connectionId"];
+	        this.database = source["database"];
+	        this.collection = source["collection"];
+	        this.filter = source["filter"];
+	        this.limit = source["limit"];
+	    }
+	}
+	export class Page {
+	    documents: string[];
+	    count: number;
+	    limit: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Page(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.documents = source["documents"];
+	        this.count = source["count"];
+	        this.limit = source["limit"];
+	    }
+	}
+
+}

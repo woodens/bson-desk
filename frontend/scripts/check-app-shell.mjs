@@ -15,7 +15,7 @@ const requiredSnippets = [
   'connection-tree',
   'workspace-tabs',
   'document-stage',
-  'Studio Utility',
+  'MongoDB Workbench',
   'activeTab',
   '@click="selectTab(',
   '@click="selectConnection(',
@@ -27,6 +27,28 @@ const requiredSnippets = [
   'role="status"',
   'brand-mark.svg',
   'brand-logo',
+  "from '../wailsjs/go/main/App'",
+  'ListConnections',
+  'SaveConnection',
+  'Connect',
+  'Disconnect',
+  'ListDatabases',
+  'ListCollections',
+  'FindDocuments',
+  "type ViewMode = 'grid' | 'tree' | 'json'",
+  'view-switcher',
+  'data-grid',
+  'document-tree-view',
+  'document-json-view',
+  'documentRequestId',
+  '>Grid<',
+  '>Tree<',
+  '>JSON<',
+  'onMounted',
+  'connection-dialog',
+  '@submit.prevent="saveAndConnect"',
+  'connectConnection',
+  'disconnectConnection',
 ];
 
 const missing = requiredSnippets.filter((snippet) => !appVue.includes(snippet));
@@ -42,6 +64,14 @@ if (!existsSync(appIconPath)) {
 
 if (appVue.includes('>BD</div>')) {
   assetErrors.push('brand mark still uses plain BD text');
+}
+
+if (appVue.includes('placeholder opened')) {
+  assetErrors.push('connection action still uses placeholder behavior');
+}
+
+if (appVue.includes('Document queries are the next backend slice')) {
+  assetErrors.push('document query still uses placeholder behavior');
 }
 
 if (missing.length > 0 || assetErrors.length > 0) {

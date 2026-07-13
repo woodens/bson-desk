@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"bson-desk/internal/connection"
+	"bson-desk/internal/document"
 	"bson-desk/internal/vault"
 )
 
@@ -12,6 +13,7 @@ import (
 type App struct {
 	ctx         context.Context
 	connections *connection.Manager
+	documents   *document.Service
 }
 
 // NewApp creates a new App application struct
@@ -26,6 +28,7 @@ func NewAppWithManager(manager *connection.Manager) *App {
 
 	return &App{
 		connections: manager,
+		documents:   document.NewService(manager),
 	}
 }
 
@@ -66,6 +69,10 @@ func (a *App) ListDatabases(id string) ([]string, error) {
 
 func (a *App) ListCollections(id string, database string) ([]string, error) {
 	return a.connections.ListCollections(a.operationContext(), id, database)
+}
+
+func (a *App) FindDocuments(input document.FindInput) (document.Page, error) {
+	return a.documents.Find(a.operationContext(), input)
 }
 
 func (a *App) operationContext() context.Context {
