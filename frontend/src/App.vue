@@ -709,7 +709,7 @@ onMounted(refreshConnections);
           <span>{{ database.name }}</span>
           <span v-if="database.loading" class="tree-loading">...</span>
         </button>
-        <template v-if="database.expanded">
+        <div v-if="database.expanded" class="tree-children">
           <button
             v-for="item in filteredCollections.filter((collection) => collection.database === database.name)"
             :key="item.id"
@@ -719,9 +719,9 @@ onMounted(refreshConnections);
             :aria-pressed="activeCollectionId === item.id"
             @click="selectCollection(item.id)"
           >
-            {{ item.name }}
+            <span class="tree-collection-name">{{ item.name }}</span>
           </button>
-        </template>
+        </div>
       </div>
     </aside>
 

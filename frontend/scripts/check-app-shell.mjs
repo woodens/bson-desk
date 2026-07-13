@@ -13,6 +13,7 @@ const requiredSnippets = [
   'Indexes',
   'History',
   'connection-tree',
+  'class="tree-children"',
   'workspace-tabs',
   'document-stage',
   'MongoDB Workbench',

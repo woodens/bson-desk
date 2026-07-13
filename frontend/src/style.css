@@ -74,8 +74,7 @@ button:disabled {
   font-size: 12px;
 }
 
-.rail-section,
-.tree-group {
+.rail-section {
   display: grid;
   gap: 8px;
 }
@@ -251,8 +250,8 @@ button:disabled {
 }
 
 .tree-database:hover {
-  border-color: #ccd7e3;
-  background: #ffffff;
+  border-color: transparent;
+  background: #e3ebf3;
 }
 
 .tree-loading {
@@ -266,10 +265,32 @@ button:disabled {
   font-size: 12px;
 }
 
+.tree-group {
+  display: grid;
+  gap: 2px;
+}
+
+.tree-group + .tree-group {
+  margin-top: 4px;
+}
+
+.tree-children {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 2px 13px;
+  padding-left: 15px;
+  border-left: 1px solid #bdcad8;
+}
+
 .tree-collection {
+  position: relative;
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
   width: 100%;
   min-height: 32px;
-  padding: 0 10px;
+  padding: 0 10px 0 8px;
   border: 1px solid transparent;
   border-radius: 6px;
   color: #253344;
@@ -277,10 +298,44 @@ button:disabled {
   background: transparent;
 }
 
+.tree-collection-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-collection::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: #8fa2b6;
+  content: "";
+}
+
+.tree-collection::after {
+  position: absolute;
+  top: 50%;
+  left: -16px;
+  width: 15px;
+  border-top: 1px solid #bdcad8;
+  content: "";
+}
+
 .tree-collection:hover,
 .tree-collection.selected {
   border-color: #bdd2e7;
   background: #ffffff;
+}
+
+.tree-collection.selected::before {
+  background: #159474;
+}
+
+.tree-database:focus-visible,
+.tree-collection:focus-visible {
+  outline: 2px solid #5aa9d6;
+  outline-offset: 1px;
 }
 
 .workspace {
