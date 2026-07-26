@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const appVue = readFileSync(resolve('src/App.vue'), 'utf8');
+const style = readFileSync(resolve('src/style.css'), 'utf8');
 const brandMarkPath = resolve('src/assets/brand-mark.svg');
 const appIconPath = resolve('../build/appicon.png');
 
@@ -36,6 +37,18 @@ const requiredSnippets = [
   'ListDatabases',
   'ListCollections',
   'FindDocuments',
+  'UpdateDocument',
+  'connectionForm.username',
+  'connectionForm.password',
+  'connectionForm.authenticationDatabase',
+  'type="password"',
+  'sortText',
+  'projectionText',
+  'querySkip',
+  'query-editor-grid',
+  'document-update-dialog',
+  '@submit.prevent="saveDocumentUpdate"',
+  '@click="openDocumentUpdate"',
   "type ViewMode = 'grid' | 'tree' | 'json'",
   'view-switcher',
   'data-grid',
@@ -73,6 +86,10 @@ if (appVue.includes('placeholder opened')) {
 
 if (appVue.includes('Document queries are the next backend slice')) {
   assetErrors.push('document query still uses placeholder behavior');
+}
+
+if (!/\.connection-dialog input\s*{[^}]*box-sizing:\s*border-box/s.test(style)) {
+  assetErrors.push('connection inputs can overflow their dialog');
 }
 
 if (missing.length > 0 || assetErrors.length > 0) {

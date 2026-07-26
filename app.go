@@ -75,6 +75,10 @@ func (a *App) FindDocuments(input document.FindInput) (document.Page, error) {
 	return a.documents.Find(a.operationContext(), input)
 }
 
+func (a *App) UpdateDocument(input document.UpdateInput) (document.UpdateResult, error) {
+	return a.documents.Update(a.operationContext(), input)
+}
+
 func (a *App) operationContext() context.Context {
 	if a.ctx != nil {
 		return a.ctx

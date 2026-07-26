@@ -4,6 +4,9 @@ export namespace connection {
 	    id?: string;
 	    name: string;
 	    uri: string;
+	    username?: string;
+	    password?: string;
+	    authenticationDatabase?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new SaveConnectionInput(source);
@@ -14,6 +17,9 @@ export namespace connection {
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.uri = source["uri"];
+	        this.username = source["username"];
+	        this.password = source["password"];
+	        this.authenticationDatabase = source["authenticationDatabase"];
 	    }
 	}
 	export class SavedConnection {
@@ -46,6 +52,9 @@ export namespace document {
 	    database: string;
 	    collection: string;
 	    filter: string;
+	    sort: string;
+	    projection: string;
+	    skip: number;
 	    limit: number;
 
 	    static createFrom(source: any = {}) {
@@ -58,12 +67,16 @@ export namespace document {
 	        this.database = source["database"];
 	        this.collection = source["collection"];
 	        this.filter = source["filter"];
+	        this.sort = source["sort"];
+	        this.projection = source["projection"];
+	        this.skip = source["skip"];
 	        this.limit = source["limit"];
 	    }
 	}
 	export class Page {
 	    documents: string[];
 	    count: number;
+	    skip: number;
 	    limit: number;
 
 	    static createFrom(source: any = {}) {
@@ -74,7 +87,42 @@ export namespace document {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.documents = source["documents"];
 	        this.count = source["count"];
+	        this.skip = source["skip"];
 	        this.limit = source["limit"];
+	    }
+	}
+	export class UpdateInput {
+	    connectionId: string;
+	    database: string;
+	    collection: string;
+	    filter: string;
+	    replacement: string;
+
+	    static createFrom(source: any = {}) {
+	        return new UpdateInput(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionId = source["connectionId"];
+	        this.database = source["database"];
+	        this.collection = source["collection"];
+	        this.filter = source["filter"];
+	        this.replacement = source["replacement"];
+	    }
+	}
+	export class UpdateResult {
+	    matchedCount: number;
+	    modifiedCount: number;
+
+	    static createFrom(source: any = {}) {
+	        return new UpdateResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.matchedCount = source["matchedCount"];
+	        this.modifiedCount = source["modifiedCount"];
 	    }
 	}
 

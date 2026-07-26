@@ -28,15 +28,27 @@ type Client interface {
 	Disconnect(ctx context.Context) error
 	ListDatabaseNames(ctx context.Context) ([]string, error)
 	ListCollectionNames(ctx context.Context, database string) ([]string, error)
-	FindDocuments(ctx context.Context, database string, collection string, filter any, limit int64) ([]bson.Raw, error)
+	FindDocuments(ctx context.Context, database string, collection string, options FindOptions) ([]bson.Raw, error)
+	ReplaceDocument(ctx context.Context, database string, collection string, filter any, replacement any) (int64, int64, error)
 }
 
 type Connector func(ctx context.Context, uri string) (Client, error)
 
 type SaveConnectionInput struct {
-	ID   string `json:"id,omitempty"`
-	Name string `json:"name"`
-	URI  string `json:"uri"`
+	ID                     string `json:"id,omitempty"`
+	Name                   string `json:"name"`
+	URI                    string `json:"uri"`
+	Username               string `json:"username,omitempty"`
+	Password               string `json:"password,omitempty"`
+	AuthenticationDatabase string `json:"authenticationDatabase,omitempty"`
+}
+
+type FindOptions struct {
+	Filter     any
+	Sort       any
+	Projection any
+	Skip       int64
+	Limit      int64
 }
 
 type SavedConnection struct {
@@ -82,7 +94,11 @@ func (manager *Manager) SaveConnection(ctx context.Context, input SaveConnection
 		return SavedConnection{}, errors.New("connection uri is required")
 	}
 
-	redactedURI, err := RedactConnectionURI(input.URI)
+	resolvedURI, err := connectionURI(input)
+	if err != nil {
+		return SavedConnection{}, err
+	}
+	redactedURI, err := RedactConnectionURI(resolvedURI)
 	if err != nil {
 		return SavedConnection{}, err
 	}
@@ -109,7 +125,7 @@ func (manager *Manager) SaveConnection(ctx context.Context, input SaveConnection
 		UpdatedAt:   now,
 	}
 
-	if err := manager.vault.Set(ctx, secretKey(id), input.URI); err != nil {
+	if err := manager.vault.Set(ctx, secretKey(id), resolvedURI); err != nil {
 		return SavedConnection{}, err
 	}
 
@@ -225,8 +241,7 @@ func (manager *Manager) FindDocuments(
 	id string,
 	database string,
 	collection string,
-	filter any,
-	limit int64,
+	options FindOptions,
 ) ([]bson.Raw, error) {
 	if strings.TrimSpace(database) == "" {
 		return nil, errors.New("database is required")
@@ -243,7 +258,60 @@ func (manager *Manager) FindDocuments(
 	timeoutCtx, cancel := manager.timeoutContext(ctx)
 	defer cancel()
 
-	return client.FindDocuments(timeoutCtx, database, collection, filter, limit)
+	return client.FindDocuments(timeoutCtx, database, collection, options)
+}
+
+func (manager *Manager) ReplaceDocument(
+	ctx context.Context,
+	id string,
+	database string,
+	collection string,
+	filter any,
+	replacement any,
+) (int64, int64, error) {
+	if strings.TrimSpace(database) == "" {
+		return 0, 0, errors.New("database is required")
+	}
+	if strings.TrimSpace(collection) == "" {
+		return 0, 0, errors.New("collection is required")
+	}
+
+	client, err := manager.activeClient(id)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	timeoutCtx, cancel := manager.timeoutContext(ctx)
+	defer cancel()
+
+	return client.ReplaceDocument(timeoutCtx, database, collection, filter, replacement)
+}
+
+func connectionURI(input SaveConnectionInput) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(input.URI))
+	if err != nil {
+		return "", fmt.Errorf("parse connection uri: %w", err)
+	}
+	if parsed.Scheme != "mongodb" && parsed.Scheme != "mongodb+srv" {
+		return "", fmt.Errorf("unsupported connection scheme %q", parsed.Scheme)
+	}
+
+	username := strings.TrimSpace(input.Username)
+	if username == "" && input.Password != "" {
+		return "", errors.New("username is required when password is provided")
+	}
+	if username != "" {
+		parsed.User = url.UserPassword(username, input.Password)
+	}
+
+	authenticationDatabase := strings.TrimSpace(input.AuthenticationDatabase)
+	if authenticationDatabase != "" {
+		query := parsed.Query()
+		query.Set("authSource", authenticationDatabase)
+		parsed.RawQuery = query.Encode()
+	}
+
+	return parsed.String(), nil
 }
 
 func RedactConnectionURI(rawURI string) (string, error) {

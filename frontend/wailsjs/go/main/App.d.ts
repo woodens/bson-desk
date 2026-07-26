@@ -20,3 +20,5 @@ export function ListDatabases(arg1:string):Promise<Array<string>>;
 export function Ping(arg1:string):Promise<void>;
 
 export function SaveConnection(arg1:connection.SaveConnectionInput):Promise<connection.SavedConnection>;
+
+export function UpdateDocument(arg1:document.UpdateInput):Promise<document.UpdateResult>;

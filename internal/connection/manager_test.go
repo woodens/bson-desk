@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"testing"
 	"time"
 
@@ -13,13 +14,16 @@ import (
 )
 
 type fakeClient struct {
-	disconnected bool
-	pings        int
-	databases    []string
-	collections  map[string][]string
-	documents    []bson.Raw
-	findFilter   any
-	findLimit    int64
+	disconnected  bool
+	pings         int
+	databases     []string
+	collections   map[string][]string
+	documents     []bson.Raw
+	findOptions   FindOptions
+	replaceFilter any
+	replacement   any
+	matched       int64
+	modified      int64
 }
 
 func (client *fakeClient) Ping(context.Context) error {
@@ -44,12 +48,22 @@ func (client *fakeClient) FindDocuments(
 	_ context.Context,
 	_ string,
 	_ string,
-	filter any,
-	limit int64,
+	options FindOptions,
 ) ([]bson.Raw, error) {
-	client.findFilter = filter
-	client.findLimit = limit
+	client.findOptions = options
 	return client.documents, nil
+}
+
+func (client *fakeClient) ReplaceDocument(
+	_ context.Context,
+	_ string,
+	_ string,
+	filter any,
+	replacement any,
+) (int64, int64, error) {
+	client.replaceFilter = filter
+	client.replacement = replacement
+	return client.matched, client.modified, nil
 }
 
 func TestRedactConnectionURIRemovesCredentials(t *testing.T) {
@@ -93,6 +107,46 @@ func TestSaveConnectionStoresMetadataWithoutPassword(t *testing.T) {
 
 	if containsAny(string(payload), "user", "secret") {
 		t.Fatalf("metadata leaked credentials: %s", payload)
+	}
+}
+
+func TestSaveConnectionAppliesSeparateCredentials(t *testing.T) {
+	t.Parallel()
+
+	client := &fakeClient{}
+	var connectedURI string
+	manager := NewManager(vault.NewMemory(), func(_ context.Context, uri string) (Client, error) {
+		connectedURI = uri
+		return client, nil
+	})
+
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name:                   "Authenticated",
+		URI:                    "mongodb://localhost:27017/app?replicaSet=rs0",
+		Username:               "app user",
+		Password:               "s@cret:/",
+		AuthenticationDatabase: "admin",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	if containsAny(saved.RedactedURI, "app user", "s@cret") {
+		t.Fatalf("redacted metadata leaked credentials: %q", saved.RedactedURI)
+	}
+	if err := manager.Connect(context.Background(), saved.ID); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	parsed, err := url.Parse(connectedURI)
+	if err != nil {
+		t.Fatalf("parse connected uri: %v", err)
+	}
+	password, hasPassword := parsed.User.Password()
+	if parsed.User.Username() != "app user" || !hasPassword || password != "s@cret:/" {
+		t.Fatalf("credentials were not preserved safely: %q", connectedURI)
+	}
+	if parsed.Query().Get("authSource") != "admin" || parsed.Query().Get("replicaSet") != "rs0" {
+		t.Fatalf("query options were not preserved: %q", connectedURI)
 	}
 }
 
@@ -191,14 +245,47 @@ func TestFindDocumentsUsesActiveClient(t *testing.T) {
 		saved.ID,
 		"sample_mflix",
 		"movies",
-		bson.D{},
-		25,
+		FindOptions{Filter: bson.D{}, Limit: 25},
 	)
 	if err != nil {
 		t.Fatalf("find documents: %v", err)
 	}
-	if len(documents) != 1 || client.findLimit != 25 {
-		t.Fatalf("unexpected find result: documents=%d limit=%d", len(documents), client.findLimit)
+	if len(documents) != 1 || client.findOptions.Limit != 25 {
+		t.Fatalf("unexpected find result: documents=%d options=%#v", len(documents), client.findOptions)
+	}
+}
+
+func TestReplaceDocumentUsesActiveClient(t *testing.T) {
+	t.Parallel()
+
+	client := &fakeClient{matched: 1, modified: 1}
+	manager := NewManager(vault.NewMemory(), func(context.Context, string) (Client, error) {
+		return client, nil
+	})
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name: "Local",
+		URI:  "mongodb://localhost:27017",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	if err := manager.Connect(context.Background(), saved.ID); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	matched, modified, err := manager.ReplaceDocument(
+		context.Background(),
+		saved.ID,
+		"sample_mflix",
+		"movies",
+		bson.D{{Key: "_id", Value: "movie-1"}},
+		bson.D{{Key: "title", Value: "Arrival"}},
+	)
+	if err != nil {
+		t.Fatalf("replace document: %v", err)
+	}
+	if matched != 1 || modified != 1 || client.replaceFilter == nil || client.replacement == nil {
+		t.Fatalf("unexpected replace result: matched=%d modified=%d", matched, modified)
 	}
 }
 

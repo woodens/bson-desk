@@ -103,10 +103,19 @@ func (client *appFakeClient) FindDocuments(
 	_ context.Context,
 	_ string,
 	_ string,
-	_ any,
-	_ int64,
+	_ connection.FindOptions,
 ) ([]bson.Raw, error) {
 	return client.documents, nil
+}
+
+func (client *appFakeClient) ReplaceDocument(
+	_ context.Context,
+	_ string,
+	_ string,
+	_ any,
+	_ any,
+) (int64, int64, error) {
+	return 1, 1, nil
 }
 
 func TestAppBindsSafeConnectionMethods(t *testing.T) {
@@ -180,6 +189,20 @@ func TestAppBindsSafeConnectionMethods(t *testing.T) {
 	}
 	if page.Count != 1 || page.Limit != 25 {
 		t.Fatalf("unexpected document page: %#v", page)
+	}
+
+	updated, err := app.UpdateDocument(document.UpdateInput{
+		ConnectionID: saved.ID,
+		Database:     "sample_mflix",
+		Collection:   "movies",
+		Filter:       `{ "_id": "movie-1" }`,
+		Replacement:  `{ "_id": "movie-1", "title": "Arrival" }`,
+	})
+	if err != nil {
+		t.Fatalf("update document: %v", err)
+	}
+	if updated.MatchedCount != 1 || updated.ModifiedCount != 1 {
+		t.Fatalf("unexpected update result: %#v", updated)
 	}
 
 	if err := app.Disconnect(saved.ID); err != nil {

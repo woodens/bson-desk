@@ -43,13 +43,20 @@ func (client *MongoClient) FindDocuments(
 	ctx context.Context,
 	database string,
 	collection string,
-	filter any,
-	limit int64,
+	query FindOptions,
 ) ([]bson.Raw, error) {
+	findOptions := options.Find().SetSkip(query.Skip).SetLimit(query.Limit)
+	if query.Sort != nil {
+		findOptions.SetSort(query.Sort)
+	}
+	if query.Projection != nil {
+		findOptions.SetProjection(query.Projection)
+	}
+
 	cursor, err := client.client.Database(database).Collection(collection).Find(
 		ctx,
-		filter,
-		options.Find().SetLimit(limit),
+		query.Filter,
+		findOptions,
 	)
 	if err != nil {
 		return nil, err
@@ -69,4 +76,19 @@ func (client *MongoClient) FindDocuments(
 	}
 
 	return documents, nil
+}
+
+func (client *MongoClient) ReplaceDocument(
+	ctx context.Context,
+	database string,
+	collection string,
+	filter any,
+	replacement any,
+) (int64, int64, error) {
+	result, err := client.client.Database(database).Collection(collection).ReplaceOne(ctx, filter, replacement)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	return result.MatchedCount, result.ModifiedCount, nil
 }

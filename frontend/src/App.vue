@@ -8,6 +8,7 @@ import {
   ListConnections,
   ListDatabases,
   SaveConnection,
+  UpdateDocument,
 } from '../wailsjs/go/main/App';
 import type { connection } from '../wailsjs/go/models';
 import brandMark from './assets/brand-mark.svg';
@@ -154,6 +155,9 @@ const documentLoading = ref(false);
 const documentRequestId = ref(0);
 const searchTerm = ref('');
 const queryText = ref('{}');
+const sortText = ref('{}');
+const projectionText = ref('{}');
+const querySkip = ref(0);
 const queryLimit = ref(100);
 const statusMessage = ref(
   backendMode === 'preview'
@@ -163,7 +167,18 @@ const statusMessage = ref(
 const connectionDialogOpen = ref(false);
 const connectionDialogBusy = ref(false);
 const connectionDialogError = ref('');
-const connectionForm = reactive({ name: '', uri: 'mongodb://localhost:27017' });
+const connectionForm = reactive({
+  name: '',
+  uri: 'mongodb://localhost:27017',
+  username: '',
+  password: '',
+  authenticationDatabase: 'admin',
+});
+const documentUpdateDialogOpen = ref(false);
+const documentUpdateBusy = ref(false);
+const documentUpdateError = ref('');
+const documentUpdateFilter = ref('');
+const documentUpdateText = ref('');
 
 const activeConnection = computed(() => {
   return connections.value.find((item) => item.id === activeConnectionId.value) ?? null;
@@ -227,10 +242,39 @@ const selectedDocument = computed(() => {
   return parsedDocuments.value[selectedDocumentIndex.value] ?? parsedDocuments.value[0] ?? null;
 });
 
+const canUpdateSelectedDocument = computed(() => {
+  return Boolean(
+    selectedDocument.value && Object.prototype.hasOwnProperty.call(selectedDocument.value, '_id'),
+  );
+});
+
 const documentTreeRows = computed(() => buildTreeRows(selectedDocument.value));
 
 const formattedSelectedDocument = computed(() => {
   return selectedDocument.value ? JSON.stringify(selectedDocument.value, null, 2) : '';
+});
+
+const highlightedSelectedDocument = computed(() => {
+  const source = formattedSelectedDocument.value;
+  if (!source) {
+    return '';
+  }
+
+  return escapeHtml(source).replace(
+    /("(?:[^"\\]|\\.)*")(\s*:)?|\b(?:true|false)\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    (match, quoted?: string, colon?: string) => {
+      if (quoted) {
+        return colon ? `<span class="json-key">${quoted}</span>${colon}` : `<span class="json-string">${quoted}</span>`;
+      }
+      if (match === 'true' || match === 'false') {
+        return `<span class="json-boolean">${match}</span>`;
+      }
+      if (match === 'null') {
+        return `<span class="json-null">${match}</span>`;
+      }
+      return `<span class="json-number">${match}</span>`;
+    },
+  );
 });
 
 function setStatus(message: string) {
@@ -270,6 +314,44 @@ function formatCell(value: unknown) {
     return JSON.stringify(value);
   }
   return String(value);
+}
+
+function cellClass(value: unknown) {
+  if (value === undefined) {
+    return '';
+  }
+  if (value === null) {
+    return 'cell-null';
+  }
+  if (typeof value === 'number') {
+    return 'cell-number';
+  }
+  if (typeof value === 'boolean') {
+    return 'cell-boolean';
+  }
+  if (typeof value === 'string') {
+    return 'cell-string';
+  }
+  return 'cell-object';
+}
+
+function treeValueClass(type: string) {
+  switch (type) {
+    case 'string':
+      return 'cell-string';
+    case 'number':
+      return 'cell-number';
+    case 'boolean':
+      return 'cell-boolean';
+    case 'Null':
+      return 'cell-null';
+    default:
+      return 'cell-object';
+  }
+}
+
+function escapeHtml(source: string) {
+  return source.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function buildTreeRows(value: unknown, path = '', depth = 0): TreeRow[] {
@@ -534,9 +616,13 @@ async function saveAndConnect() {
   connectionDialogBusy.value = true;
 
   try {
+    const username = connectionForm.username.trim();
     const saved = await SaveConnection({
       name: connectionForm.name.trim(),
       uri: connectionForm.uri.trim(),
+      username,
+      password: connectionForm.password,
+      authenticationDatabase: username ? connectionForm.authenticationDatabase.trim() : '',
     });
     const mapped = mapSavedConnection(saved);
     const index = connections.value.findIndex((item) => item.id === mapped.id);
@@ -549,6 +635,9 @@ async function saveAndConnect() {
     connectionDialogOpen.value = false;
     connectionForm.name = '';
     connectionForm.uri = 'mongodb://localhost:27017';
+    connectionForm.username = '';
+    connectionForm.password = '';
+    connectionForm.authenticationDatabase = 'admin';
     await connectConnection(saved.id);
   } catch (error) {
     connectionDialogError.value = safeError(error);
@@ -584,18 +673,23 @@ async function loadDocuments(collectionItem = activeCollection.value) {
 
   try {
     const requestedLimit = Number(queryLimit.value);
+    const requestedSkip = Number(querySkip.value);
     const page = await FindDocuments({
       connectionId: collectionItem.connectionId,
       database: collectionItem.database,
       collection: collectionItem.name,
       filter: queryText.value,
+      sort: sortText.value,
+      projection: projectionText.value,
+      skip: Number.isFinite(requestedSkip) ? Math.trunc(requestedSkip) : 0,
       limit: Number.isFinite(requestedLimit) ? Math.trunc(requestedLimit) : 100,
     });
-    collectionItem.documents = page.documents ?? [];
     if (requestId !== documentRequestId.value) {
       return;
     }
 
+    collectionItem.documents = page.documents ?? [];
+    querySkip.value = page.skip;
     queryLimit.value = page.limit;
     selectedDocumentIndex.value = 0;
     activeTab.value = 'documents';
@@ -619,6 +713,64 @@ function exportDocuments() {
   setStatus('Export is unavailable until document queries are enabled.');
 }
 
+function openDocumentUpdate() {
+  if (!activeCollection.value || !selectedDocument.value) {
+    return;
+  }
+
+  if (!canUpdateSelectedDocument.value) {
+    setStatus('The selected document cannot be updated because its _id is not available.');
+    return;
+  }
+
+  documentUpdateError.value = '';
+  documentUpdateFilter.value = JSON.stringify({ _id: selectedDocument.value._id });
+  documentUpdateText.value = formattedSelectedDocument.value;
+  documentUpdateDialogOpen.value = true;
+}
+
+function closeDocumentUpdate() {
+  if (documentUpdateBusy.value) {
+    return;
+  }
+
+  documentUpdateDialogOpen.value = false;
+  documentUpdateError.value = '';
+}
+
+async function saveDocumentUpdate() {
+  const collectionItem = activeCollection.value;
+  if (!collectionItem || backendMode === 'preview') {
+    documentUpdateError.value = 'Open the Wails desktop app to update a real document.';
+    return;
+  }
+
+  documentUpdateBusy.value = true;
+  documentUpdateError.value = '';
+
+  try {
+    const result = await UpdateDocument({
+      connectionId: collectionItem.connectionId,
+      database: collectionItem.database,
+      collection: collectionItem.name,
+      filter: documentUpdateFilter.value,
+      replacement: documentUpdateText.value,
+    });
+    if (result.matchedCount === 0) {
+      documentUpdateError.value = 'The document no longer exists or its _id changed.';
+      return;
+    }
+
+    documentUpdateDialogOpen.value = false;
+    await loadDocuments(collectionItem);
+    setStatus(result.modifiedCount === 0 ? 'Document already matched the saved content.' : 'Document updated.');
+  } catch (error) {
+    documentUpdateError.value = safeError(error);
+  } finally {
+    documentUpdateBusy.value = false;
+  }
+}
+
 function openDeletePreview() {
   setStatus('Delete is unavailable until document CRUD is enabled.');
 }
@@ -632,7 +784,7 @@ onMounted(refreshConnections);
 
 <template>
   <main class="app-shell" aria-label="BSON Desk MongoDB workspace">
-    <aside class="connection-rail" aria-label="Connection groups">
+    <aside class="sidebar" aria-label="Connections and explorer">
       <div class="brand-block">
         <img class="brand-mark brand-logo" :src="brandMark" alt="" aria-hidden="true" />
         <div>
@@ -641,11 +793,13 @@ onMounted(refreshConnections);
         </div>
       </div>
 
-      <section class="rail-section">
+      <section class="connection-rail" aria-label="Connection groups">
         <div class="section-heading">
           <span>Connections</span>
           <button class="icon-button" type="button" title="Add connection" aria-label="Add connection" @click="openConnectionDialog">
-            +
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+            </svg>
           </button>
         </div>
 
@@ -689,52 +843,83 @@ onMounted(refreshConnections);
           </button>
         </div>
       </section>
-    </aside>
 
-    <aside class="connection-tree" aria-label="Database and collection tree">
-      <div class="tree-toolbar">
-        <input v-model="searchTerm" aria-label="Search collections" placeholder="Search collections" />
-        <button class="icon-button" type="button" title="Refresh" aria-label="Refresh collections" @click="refreshCollections">
-          R
-        </button>
-      </div>
-
-      <div v-if="activeDatabases.length === 0" class="tree-empty">
-        {{ activeConnection?.status === 'connected' ? 'No databases found' : 'Connect to load databases' }}
-      </div>
-
-      <div v-for="database in activeDatabases" :key="database.name" class="tree-group">
-        <button class="tree-database" type="button" @click="toggleDatabase(database)">
-          <span>{{ database.expanded ? '▾' : '▸' }}</span>
-          <span>{{ database.name }}</span>
-          <span v-if="database.loading" class="tree-loading">...</span>
-        </button>
-        <div v-if="database.expanded" class="tree-children">
-          <button
-            v-for="item in filteredCollections.filter((collection) => collection.database === database.name)"
-            :key="item.id"
-            class="tree-collection"
-            :class="{ selected: activeCollectionId === item.id }"
-            type="button"
-            :aria-pressed="activeCollectionId === item.id"
-            @click="selectCollection(item.id)"
-          >
-            <span class="tree-collection-name">{{ item.name }}</span>
+      <section class="connection-tree" aria-label="Database and collection tree">
+        <div class="section-heading">
+          <span>Explorer</span>
+          <button class="icon-button" type="button" title="Refresh" aria-label="Refresh collections" @click="refreshCollections">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M10 6a4 4 0 1 1-1.4-3M8.6 3V1M8.6 3h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+            </svg>
           </button>
         </div>
-      </div>
+
+        <div class="tree-toolbar">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <circle cx="5.2" cy="5.2" r="3.6" stroke="currentColor" stroke-width="1.2" />
+            <path d="M8 8l2.8 2.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+          </svg>
+          <input v-model="searchTerm" aria-label="Search collections" placeholder="Filter collections" />
+        </div>
+
+        <div v-if="activeDatabases.length === 0" class="tree-empty">
+          {{ activeConnection?.status === 'connected' ? 'No databases found' : 'Connect to load databases' }}
+        </div>
+
+        <div v-for="database in activeDatabases" :key="database.name" class="tree-group">
+          <button class="tree-database" type="button" @click="toggleDatabase(database)">
+            <svg class="tree-chevron" :class="{ open: database.expanded }" width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+              <path d="M3.5 2L6.5 5 3.5 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <ellipse cx="6" cy="2.6" rx="4.2" ry="1.8" stroke="currentColor" stroke-width="1.1" />
+              <path d="M1.8 2.6v6.8c0 1 1.9 1.8 4.2 1.8s4.2-.8 4.2-1.8V2.6" stroke="currentColor" stroke-width="1.1" />
+              <path d="M1.8 6c0 1 1.9 1.8 4.2 1.8S10.2 7 10.2 6" stroke="currentColor" stroke-width="1.1" />
+            </svg>
+            <span class="tree-database-name">{{ database.name }}</span>
+            <span v-if="database.loading" class="tree-loading">...</span>
+          </button>
+          <div v-if="database.expanded" class="tree-children">
+            <button
+              v-for="item in filteredCollections.filter((collection) => collection.database === database.name)"
+              :key="item.id"
+              class="tree-collection"
+              :class="{ selected: activeCollectionId === item.id }"
+              type="button"
+              :aria-pressed="activeCollectionId === item.id"
+              @click="selectCollection(item.id)"
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                <path d="M6 1c2.8 2 3.6 5.2.4 9.6M6 1C3.2 3 2.4 6.2 5.6 10.6M6 1v10" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" />
+              </svg>
+              <span class="tree-collection-name">{{ item.name }}</span>
+            </button>
+          </div>
+        </div>
+      </section>
     </aside>
 
     <section class="workspace" aria-label="Collection workspace">
       <template v-if="activeCollection">
         <header class="workspace-header">
           <div>
-            <p class="eyebrow">{{ workspaceTitle }}</p>
-            <h2>{{ activeCollection.name }}</h2>
+            <div class="crumbs">
+              <span>{{ activeCollection.database }}</span>
+              <span class="crumb-sep" aria-hidden="true">/</span>
+              <b>{{ activeCollection.name }}</b>
+            </div>
+            <p class="workspace-sub">{{ activeCollection.documents.length }} documents · {{ activeCollection.indexes.length }} indexes</p>
           </div>
           <div class="header-actions">
-            <button type="button" :disabled="backendMode === 'wails'" @click="openInsert">Insert</button>
-            <button type="button" :disabled="backendMode === 'wails'" @click="exportDocuments">Export</button>
+            <button class="primary" type="button" :disabled="backendMode === 'wails'" @click="openInsert">Insert</button>
+            <button
+              type="button"
+              :disabled="!canUpdateSelectedDocument || documentLoading"
+              @click="openDocumentUpdate"
+            >
+              Update
+            </button>
+            <button class="ghost" type="button" :disabled="backendMode === 'wails'" @click="exportDocuments">Export</button>
             <button class="danger" type="button" :disabled="backendMode === 'wails'" @click="openDeletePreview">Delete</button>
           </div>
         </header>
@@ -752,14 +937,16 @@ onMounted(refreshConnections);
           </button>
         </nav>
 
-        <div class="document-stage">
-          <section class="query-strip" aria-label="Query controls">
+        <div class="document-stage" :class="{ 'query-active': activeTab === 'query' }">
+          <section v-if="activeTab !== 'query'" class="query-strip" aria-label="Query controls">
+            <span class="query-strip-prefix" aria-hidden="true">filter</span>
             <input v-model="queryText" aria-label="MongoDB filter" spellcheck="false" />
             <label class="limit-control">
               <span>Limit</span>
               <input v-model.number="queryLimit" type="number" min="1" max="500" />
             </label>
             <button type="button" :disabled="documentLoading" @click="runQuery">
+              <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1.5L8.5 5 2 8.5Z" fill="currentColor" /></svg>
               {{ documentLoading ? 'Running' : 'Run' }}
             </button>
           </section>
@@ -793,7 +980,12 @@ onMounted(refreshConnections);
                     @click="selectDocument(index)"
                   >
                     <td class="row-number">{{ index + 1 }}</td>
-                    <td v-for="column in gridColumns" :key="column" :title="formatCell(document[column])">
+                    <td
+                      v-for="column in gridColumns"
+                      :key="column"
+                      :class="cellClass(document[column])"
+                      :title="formatCell(document[column])"
+                    >
                       {{ formatCell(document[column]) }}
                     </td>
                   </tr>
@@ -813,16 +1005,41 @@ onMounted(refreshConnections);
                   {{ row.key }}
                 </span>
                 <span class="tree-view-type">{{ row.type }}</span>
-                <span class="tree-view-value" :title="row.value">{{ row.value }}</span>
+                <span class="tree-view-value" :class="treeValueClass(row.type)" :title="row.value">{{ row.value }}</span>
               </div>
             </div>
 
-            <pre v-else class="document-json-view">{{ formattedSelectedDocument }}</pre>
+            <pre v-else class="document-json-view" v-html="highlightedSelectedDocument"></pre>
           </section>
 
           <section v-else-if="activeTab === 'query'" class="tab-panel query-panel" aria-label="Query editor">
-            <label for="query-editor">Filter</label>
-            <textarea id="query-editor" v-model="queryText" spellcheck="false"></textarea>
+            <div class="query-editor-grid">
+              <label class="query-filter" for="query-editor">
+                <span>Filter</span>
+                <textarea id="query-editor" v-model="queryText" spellcheck="false"></textarea>
+              </label>
+              <label for="sort-editor">
+                <span>Sort</span>
+                <textarea id="sort-editor" v-model="sortText" spellcheck="false"></textarea>
+              </label>
+              <label for="projection-editor">
+                <span>Projection</span>
+                <textarea id="projection-editor" v-model="projectionText" spellcheck="false"></textarea>
+              </label>
+            </div>
+            <div class="query-options-row">
+              <label>
+                <span>Skip</span>
+                <input v-model.number="querySkip" type="number" min="0" />
+              </label>
+              <label>
+                <span>Limit</span>
+                <input v-model.number="queryLimit" type="number" min="1" max="500" />
+              </label>
+              <button type="button" :disabled="documentLoading" @click="runQuery">
+                {{ documentLoading ? 'Running...' : 'Run query' }}
+              </button>
+            </div>
           </section>
 
           <section v-else-if="activeTab === 'indexes'" class="tab-panel" aria-label="Indexes">
@@ -842,6 +1059,7 @@ onMounted(refreshConnections);
       <div v-else class="workspace-empty">
         <img :src="brandMark" alt="" aria-hidden="true" />
         <h2>{{ activeConnection?.status === 'connected' ? 'Select a collection' : 'Connect to MongoDB' }}</h2>
+        <p>{{ activeConnection?.status === 'connected' ? 'Pick a collection from the explorer to browse documents.' : 'Add a connection or connect an existing one to get started.' }}</p>
         <button v-if="!activeConnection" type="button" @click="openConnectionDialog">New connection</button>
         <button
           v-else-if="activeConnection.status !== 'connected'"
@@ -854,9 +1072,12 @@ onMounted(refreshConnections);
 
       <footer class="status-bar" role="status" aria-live="polite">
         <span>{{ statusMessage }}</span>
-        <span>{{ backendMode === 'preview' ? 'Preview' : 'Wails' }}</span>
-        <span>{{ activeCollection?.documents.length ?? 0 }} documents</span>
-        <span>{{ activeConnection?.status ?? 'Idle' }}</span>
+        <span v-if="activeConnection" class="status-bar-item">
+          <span class="status-dot" :class="activeConnection.status" aria-hidden="true"></span>
+          {{ activeConnection.name }}
+        </span>
+        <span class="status-bar-item">{{ activeCollection?.documents.length ?? 0 }} documents</span>
+        <span class="status-bar-item">{{ backendMode === 'preview' ? 'Preview' : 'Wails' }}</span>
       </footer>
     </section>
 
@@ -880,6 +1101,7 @@ onMounted(refreshConnections);
         <label>
           <span>MongoDB URI</span>
           <input
+            class="connection-uri-input"
             v-model="connectionForm.uri"
             required
             autocomplete="off"
@@ -888,12 +1110,67 @@ onMounted(refreshConnections);
           />
         </label>
 
+        <div class="connection-auth-grid">
+          <label>
+            <span>Username</span>
+            <input v-model="connectionForm.username" autocomplete="username" placeholder="Optional" />
+          </label>
+          <label>
+            <span>Password</span>
+            <input
+              v-model="connectionForm.password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Optional"
+            />
+          </label>
+          <label class="authentication-database">
+            <span>Authentication Database</span>
+            <input
+              v-model="connectionForm.authenticationDatabase"
+              autocomplete="off"
+              placeholder="admin"
+            />
+          </label>
+        </div>
+
         <p v-if="connectionDialogError" class="dialog-error" role="alert">{{ connectionDialogError }}</p>
 
         <footer>
           <button type="button" :disabled="connectionDialogBusy" @click="closeConnectionDialog">Cancel</button>
           <button class="primary" type="submit" :disabled="connectionDialogBusy">
             {{ connectionDialogBusy ? 'Connecting...' : 'Save and connect' }}
+          </button>
+        </footer>
+      </form>
+    </div>
+
+    <div v-if="documentUpdateDialogOpen" class="modal-backdrop" @click.self="closeDocumentUpdate">
+      <form class="document-update-dialog" aria-labelledby="document-update-title" @submit.prevent="saveDocumentUpdate">
+        <header>
+          <div>
+            <p class="eyebrow">Update document</p>
+            <h2 id="document-update-title">{{ workspaceTitle }}</h2>
+          </div>
+          <button class="icon-button" type="button" aria-label="Close document update" @click="closeDocumentUpdate">
+            ×
+          </button>
+        </header>
+
+        <label for="document-update-editor">Replacement document</label>
+        <textarea
+          id="document-update-editor"
+          v-model="documentUpdateText"
+          aria-describedby="document-update-help"
+          spellcheck="false"
+        ></textarea>
+        <p id="document-update-help" class="dialog-help">The selected document is matched by its original _id.</p>
+        <p v-if="documentUpdateError" class="dialog-error" role="alert">{{ documentUpdateError }}</p>
+
+        <footer>
+          <button type="button" :disabled="documentUpdateBusy" @click="closeDocumentUpdate">Cancel</button>
+          <button class="primary" type="submit" :disabled="documentUpdateBusy">
+            {{ documentUpdateBusy ? 'Saving...' : 'Save changes' }}
           </button>
         </footer>
       </form>

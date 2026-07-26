@@ -37,3 +37,7 @@ export function Ping(arg1) {
 export function SaveConnection(arg1) {
   return window['go']['main']['App']['SaveConnection'](arg1);
 }
+
+export function UpdateDocument(arg1) {
+  return window['go']['main']['App']['UpdateDocument'](arg1);
+}
