@@ -7,3 +7,5 @@ build/bin/
 .env
 .env.*
 coverage/
+.codex-delegation/
+.superpowers/
