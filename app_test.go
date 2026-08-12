@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"bson-desk/internal/connection"
@@ -16,6 +19,7 @@ type appFakeClient struct {
 	databases   []string
 	collections map[string][]string
 	documents   []bson.Raw
+	disconnects int
 }
 
 func TestAppConnectsToConfiguredMongoDB(t *testing.T) {
@@ -24,7 +28,7 @@ func TestAppConnectsToConfiguredMongoDB(t *testing.T) {
 		t.Skip("set BSON_DESK_TEST_MONGODB_URI to run the MongoDB integration test")
 	}
 
-	app := NewApp()
+	app := newAppWithStorage(t.TempDir(), vault.NewMemory())
 	saved, err := app.SaveConnection(connection.SaveConnectionInput{
 		Name: "Integration Test",
 		URI:  uri,
@@ -88,6 +92,7 @@ func (client *appFakeClient) Ping(context.Context) error {
 }
 
 func (client *appFakeClient) Disconnect(context.Context) error {
+	client.disconnects++
 	return nil
 }
 
@@ -116,6 +121,110 @@ func (client *appFakeClient) ReplaceDocument(
 	_ any,
 ) (int64, int64, error) {
 	return 1, 1, nil
+}
+
+func TestAppPersistsConnectionsAcrossInstances(t *testing.T) {
+	t.Parallel()
+
+	configDirectory := t.TempDir()
+	secretStore := vault.NewMemory()
+	first := newAppWithStorage(configDirectory, secretStore)
+	saved, err := first.SaveConnection(connection.SaveConnectionInput{
+		Name: "Persistent", URI: "mongodb://localhost:27017/app", Username: "user", Password: "secret", AuthenticationDatabase: "admin",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+
+	second := newAppWithStorage(configDirectory, secretStore)
+	connections, err := second.ListConnections()
+	if err != nil {
+		t.Fatalf("list connections after restart: %v", err)
+	}
+	if len(connections) != 1 || connections[0] != saved {
+		t.Fatalf("persisted connections = %#v, want %#v", connections, saved)
+	}
+	payload, err := os.ReadFile(filepath.Join(configDirectory, "connections.json"))
+	if err != nil {
+		t.Fatalf("read connection metadata: %v", err)
+	}
+	if strings.Contains(string(payload), "secret") {
+		t.Fatalf("connection metadata leaked password: %s", payload)
+	}
+}
+
+func TestAppPreservesCorruptConnectionMetadata(t *testing.T) {
+	t.Parallel()
+
+	configDirectory := t.TempDir()
+	path := filepath.Join(configDirectory, "connections.json")
+	const corrupt = "{not-json"
+	if err := os.WriteFile(path, []byte(corrupt), 0o600); err != nil {
+		t.Fatalf("write corrupt metadata: %v", err)
+	}
+	app := newAppWithStorage(configDirectory, vault.NewMemory())
+	if _, err := app.ListConnections(); err == nil || !strings.Contains(err.Error(), "connection metadata") {
+		t.Fatalf("expected startup metadata error, got %v", err)
+	}
+	if _, err := app.SaveConnection(connection.SaveConnectionInput{Name: "Blocked", URI: "mongodb://localhost:27017"}); err == nil {
+		t.Fatal("save should be blocked while metadata is corrupt")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read corrupt metadata: %v", err)
+	}
+	if string(after) != corrupt {
+		t.Fatalf("corrupt metadata was changed: %q", after)
+	}
+}
+
+func TestAppBindsConnectionLifecycleAndRedactsErrors(t *testing.T) {
+	t.Parallel()
+
+	temporaryClient := &appFakeClient{}
+	manager := connection.NewManager(vault.NewMemory(), func(_ context.Context, uri string) (connection.Client, error) {
+		if strings.Contains(uri, "bad-host") {
+			return nil, fmt.Errorf("connect %s: authentication failed", uri)
+		}
+		return temporaryClient, nil
+	})
+	app := NewAppWithManager(manager)
+	if err := app.TestConnection(connection.SaveConnectionInput{URI: "mongodb://user:secret@localhost:27017"}); err != nil {
+		t.Fatalf("test connection: %v", err)
+	}
+	if temporaryClient.disconnects != 1 {
+		t.Fatalf("temporary disconnects = %d, want 1", temporaryClient.disconnects)
+	}
+	connections, err := app.ListConnections()
+	if err != nil || len(connections) != 0 {
+		t.Fatalf("test connection persisted data: %#v, %v", connections, err)
+	}
+
+	saved, err := app.SaveConnection(connection.SaveConnectionInput{Name: "Local", URI: "mongodb://localhost:27017", Username: "user", Password: "secret"})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	duplicate, err := app.DuplicateConnection(saved.ID)
+	if err != nil || duplicate.HasPassword {
+		t.Fatalf("duplicate = %#v, err = %v", duplicate, err)
+	}
+	if err := app.Connect(saved.ID); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if !app.IsConnected(saved.ID) {
+		t.Fatal("app did not report active connection")
+	}
+	if err := app.DeleteConnection(saved.ID); err != nil {
+		t.Fatalf("delete connection: %v", err)
+	}
+	if app.IsConnected(saved.ID) {
+		t.Fatal("deleted connection remained active")
+	}
+
+	err = app.TestConnection(connection.SaveConnectionInput{URI: "mongodb://user:secret@bad-host:27017"})
+	if err == nil || strings.Contains(err.Error(), "user") || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("connection error was not redacted: %v", err)
+	}
 }
 
 func TestAppBindsSafeConnectionMethods(t *testing.T) {
@@ -149,7 +258,10 @@ func TestAppBindsSafeConnectionMethods(t *testing.T) {
 		t.Fatalf("unexpected normalized connection %#v", saved)
 	}
 
-	listed := app.ListConnections()
+	listed, err := app.ListConnections()
+	if err != nil {
+		t.Fatalf("list connections: %v", err)
+	}
 	if len(listed) != 1 {
 		t.Fatalf("expected 1 listed connection, got %d", len(listed))
 	}

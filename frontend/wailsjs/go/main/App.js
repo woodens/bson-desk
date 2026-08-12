@@ -6,8 +6,16 @@ export function Connect(arg1) {
   return window['go']['main']['App']['Connect'](arg1);
 }
 
+export function DeleteConnection(arg1) {
+  return window['go']['main']['App']['DeleteConnection'](arg1);
+}
+
 export function Disconnect(arg1) {
   return window['go']['main']['App']['Disconnect'](arg1);
+}
+
+export function DuplicateConnection(arg1) {
+  return window['go']['main']['App']['DuplicateConnection'](arg1);
 }
 
 export function FindDocuments(arg1) {
@@ -16,6 +24,10 @@ export function FindDocuments(arg1) {
 
 export function Greet(arg1) {
   return window['go']['main']['App']['Greet'](arg1);
+}
+
+export function IsConnected(arg1) {
+  return window['go']['main']['App']['IsConnected'](arg1);
 }
 
 export function ListCollections(arg1, arg2) {
@@ -36,6 +48,10 @@ export function Ping(arg1) {
 
 export function SaveConnection(arg1) {
   return window['go']['main']['App']['SaveConnection'](arg1);
+}
+
+export function TestConnection(arg1) {
+  return window['go']['main']['App']['TestConnection'](arg1);
 }
 
 export function UpdateDocument(arg1) {

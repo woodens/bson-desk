@@ -434,8 +434,8 @@ function mapSavedConnection(saved: connection.SavedConnection): ConnectionItem {
   let meta = 'saved';
 
   try {
-    const redacted = new URL(saved.redactedUri.replace('<credentials>', 'credentials'));
-    meta = redacted.hostname || 'saved';
+    const uri = new URL(saved.uri);
+    meta = uri.hostname || 'saved';
   } catch {
     meta = 'saved';
   }

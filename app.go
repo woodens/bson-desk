@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 
 	"bson-desk/internal/connection"
 	"bson-desk/internal/document"
@@ -14,11 +17,30 @@ type App struct {
 	ctx         context.Context
 	connections *connection.Manager
 	documents   *document.Service
+	startupErr  error
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
-	return NewAppWithManager(connection.NewManager(vault.NewMemory(), nil))
+	configDirectory, err := os.UserConfigDir()
+	if err != nil {
+		return newAppWithStartupError(fmt.Errorf("locate application config directory: %w", err))
+	}
+	return newAppWithStorage(filepath.Join(configDirectory, "BSON Desk"), vault.NewKeyring())
+}
+
+func newAppWithStorage(configDirectory string, secretStore vault.Store) *App {
+	repository, err := connection.NewFileRepository(filepath.Join(configDirectory, "connections.json"))
+	if err != nil {
+		return newAppWithStartupError(err)
+	}
+	return NewAppWithManager(connection.NewManagerWithRepository(repository, secretStore, nil))
+}
+
+func newAppWithStartupError(err error) *App {
+	app := NewAppWithManager(connection.NewManager(vault.NewMemory(), nil))
+	app.startupErr = err
+	return app
 }
 
 func NewAppWithManager(manager *connection.Manager) *App {
@@ -43,40 +65,98 @@ func (a *App) Greet(name string) string {
 	return fmt.Sprintf("Hello %s, It's show time!", name)
 }
 
-func (a *App) ListConnections() []connection.SavedConnection {
-	return a.connections.ListConnections()
+func (a *App) ListConnections() ([]connection.SavedConnection, error) {
+	if err := a.readyError(); err != nil {
+		return nil, err
+	}
+	return a.connections.ListConnections(), nil
 }
 
 func (a *App) SaveConnection(input connection.SaveConnectionInput) (connection.SavedConnection, error) {
-	return a.connections.SaveConnection(a.operationContext(), input)
+	if err := a.readyError(); err != nil {
+		return connection.SavedConnection{}, err
+	}
+	saved, err := a.connections.SaveConnection(a.operationContext(), input)
+	return saved, redactAppError(err)
+}
+
+func (a *App) TestConnection(input connection.SaveConnectionInput) error {
+	if err := a.readyError(); err != nil {
+		return err
+	}
+	return redactAppError(a.connections.TestConnection(a.operationContext(), input))
+}
+
+func (a *App) DuplicateConnection(id string) (connection.SavedConnection, error) {
+	if err := a.readyError(); err != nil {
+		return connection.SavedConnection{}, err
+	}
+	saved, err := a.connections.DuplicateConnection(a.operationContext(), id)
+	return saved, redactAppError(err)
+}
+
+func (a *App) DeleteConnection(id string) error {
+	if err := a.readyError(); err != nil {
+		return err
+	}
+	return redactAppError(a.connections.DeleteConnection(a.operationContext(), id))
+}
+
+func (a *App) IsConnected(id string) bool {
+	return a.startupErr == nil && a.connections.IsConnected(id)
 }
 
 func (a *App) Connect(id string) error {
-	return a.connections.Connect(a.operationContext(), id)
+	if err := a.readyError(); err != nil {
+		return err
+	}
+	return redactAppError(a.connections.Connect(a.operationContext(), id))
 }
 
 func (a *App) Disconnect(id string) error {
-	return a.connections.Disconnect(a.operationContext(), id)
+	if err := a.readyError(); err != nil {
+		return err
+	}
+	return redactAppError(a.connections.Disconnect(a.operationContext(), id))
 }
 
 func (a *App) Ping(id string) error {
-	return a.connections.Ping(a.operationContext(), id)
+	if err := a.readyError(); err != nil {
+		return err
+	}
+	return redactAppError(a.connections.Ping(a.operationContext(), id))
 }
 
 func (a *App) ListDatabases(id string) ([]string, error) {
-	return a.connections.ListDatabases(a.operationContext(), id)
+	if err := a.readyError(); err != nil {
+		return nil, err
+	}
+	databases, err := a.connections.ListDatabases(a.operationContext(), id)
+	return databases, redactAppError(err)
 }
 
 func (a *App) ListCollections(id string, database string) ([]string, error) {
-	return a.connections.ListCollections(a.operationContext(), id, database)
+	if err := a.readyError(); err != nil {
+		return nil, err
+	}
+	collections, err := a.connections.ListCollections(a.operationContext(), id, database)
+	return collections, redactAppError(err)
 }
 
 func (a *App) FindDocuments(input document.FindInput) (document.Page, error) {
-	return a.documents.Find(a.operationContext(), input)
+	if err := a.readyError(); err != nil {
+		return document.Page{}, err
+	}
+	page, err := a.documents.Find(a.operationContext(), input)
+	return page, redactAppError(err)
 }
 
 func (a *App) UpdateDocument(input document.UpdateInput) (document.UpdateResult, error) {
-	return a.documents.Update(a.operationContext(), input)
+	if err := a.readyError(); err != nil {
+		return document.UpdateResult{}, err
+	}
+	result, err := a.documents.Update(a.operationContext(), input)
+	return result, redactAppError(err)
 }
 
 func (a *App) operationContext() context.Context {
@@ -85,4 +165,34 @@ func (a *App) operationContext() context.Context {
 	}
 
 	return context.Background()
+}
+
+func (a *App) readyError() error {
+	return redactAppError(a.startupErr)
+}
+
+var mongoURIErrorPattern = regexp.MustCompile(`mongodb(?:\+srv)?://[^\s]+`)
+
+type appError struct {
+	message string
+	cause   error
+}
+
+func (err *appError) Error() string {
+	return err.message
+}
+
+func (err *appError) Unwrap() error {
+	return err.cause
+}
+
+func redactAppError(err error) error {
+	if err == nil {
+		return nil
+	}
+	message := mongoURIErrorPattern.ReplaceAllString(err.Error(), "mongodb://<redacted>")
+	if message == err.Error() {
+		return err
+	}
+	return &appError{message: message, cause: err}
 }

@@ -20,6 +20,7 @@ import (
 type fakeClient struct {
 	disconnected  bool
 	pings         int
+	pingErr       error
 	databases     []string
 	collections   map[string][]string
 	documents     []bson.Raw
@@ -32,7 +33,7 @@ type fakeClient struct {
 
 func (client *fakeClient) Ping(context.Context) error {
 	client.pings++
-	return nil
+	return client.pingErr
 }
 
 func (client *fakeClient) Disconnect(context.Context) error {
@@ -354,6 +355,109 @@ func TestDisconnectRemovesActiveClient(t *testing.T) {
 
 	if err := manager.Ping(context.Background(), saved.ID); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("expected ErrNotConnected after disconnect, got %v", err)
+	}
+}
+
+func TestTestConnectionDoesNotPersistAndAlwaysDisconnects(t *testing.T) {
+	t.Parallel()
+
+	repository := NewMemoryRepository()
+	client := &fakeClient{}
+	manager := NewManagerWithRepository(repository, vault.NewMemory(), func(context.Context, string) (Client, error) {
+		return client, nil
+	})
+	if err := manager.TestConnection(context.Background(), SaveConnectionInput{
+		URI: "mongodb://localhost:27017", Username: "user", Password: "secret",
+	}); err != nil {
+		t.Fatalf("test connection: %v", err)
+	}
+	connections, err := repository.List(context.Background())
+	if err != nil {
+		t.Fatalf("list connections: %v", err)
+	}
+	if len(connections) != 0 {
+		t.Fatalf("test connection persisted profiles: %#v", connections)
+	}
+	if !client.disconnected || client.pings != 1 {
+		t.Fatalf("temporary client state: disconnected=%v pings=%d", client.disconnected, client.pings)
+	}
+}
+
+func TestTestConnectionDisconnectsAfterPingFailure(t *testing.T) {
+	t.Parallel()
+
+	pingErr := errors.New("ping failed")
+	client := &fakeClient{pingErr: pingErr}
+	manager := NewManager(vault.NewMemory(), func(context.Context, string) (Client, error) {
+		return client, nil
+	})
+	err := manager.TestConnection(context.Background(), SaveConnectionInput{URI: "mongodb://localhost:27017"})
+	if !errors.Is(err, pingErr) {
+		t.Fatalf("expected ping error, got %v", err)
+	}
+	if !client.disconnected {
+		t.Fatal("temporary client was not disconnected after ping failure")
+	}
+}
+
+func TestDuplicateConnectionDoesNotCopyPassword(t *testing.T) {
+	t.Parallel()
+
+	secretStore := vault.NewMemory()
+	manager := NewManager(secretStore, nil)
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name: "Local", URI: "mongodb://localhost:27017", Username: "user", Password: "secret",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	duplicate, err := manager.DuplicateConnection(context.Background(), saved.ID)
+	if err != nil {
+		t.Fatalf("duplicate connection: %v", err)
+	}
+	if duplicate.ID == saved.ID || duplicate.Name != "Local Copy" || duplicate.URI != saved.URI || duplicate.Username != saved.Username {
+		t.Fatalf("unexpected duplicate: %#v", duplicate)
+	}
+	if duplicate.HasPassword {
+		t.Fatalf("duplicate copied password state: %#v", duplicate)
+	}
+	if _, err := secretStore.Get(context.Background(), secretKey(duplicate.ID)); !errors.Is(err, vault.ErrSecretNotFound) {
+		t.Fatalf("duplicate copied password: %v", err)
+	}
+}
+
+func TestDeleteConnectionRemovesProfilePasswordAndActiveClient(t *testing.T) {
+	t.Parallel()
+
+	repository := NewMemoryRepository()
+	secretStore := vault.NewMemory()
+	client := &fakeClient{}
+	manager := NewManagerWithRepository(repository, secretStore, func(context.Context, string) (Client, error) {
+		return client, nil
+	})
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name: "Local", URI: "mongodb://localhost:27017", Username: "user", Password: "secret",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	if err := manager.Connect(context.Background(), saved.ID); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if !manager.IsConnected(saved.ID) {
+		t.Fatal("connection should be active before delete")
+	}
+	if err := manager.DeleteConnection(context.Background(), saved.ID); err != nil {
+		t.Fatalf("delete connection: %v", err)
+	}
+	if _, err := repository.Get(context.Background(), saved.ID); !errors.Is(err, ErrConnectionNotFound) {
+		t.Fatalf("profile was not deleted: %v", err)
+	}
+	if _, err := secretStore.Get(context.Background(), secretKey(saved.ID)); !errors.Is(err, vault.ErrSecretNotFound) {
+		t.Fatalf("password was not deleted: %v", err)
+	}
+	if manager.IsConnected(saved.ID) || !client.disconnected {
+		t.Fatalf("active client was not removed: active=%v disconnected=%v", manager.IsConnected(saved.ID), client.disconnected)
 	}
 }
 

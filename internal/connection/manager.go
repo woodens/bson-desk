@@ -193,6 +193,109 @@ func (manager *Manager) ListConnections() []SavedConnection {
 	return connections
 }
 
+func (manager *Manager) TestConnection(ctx context.Context, input SaveConnectionInput) error {
+	if strings.TrimSpace(input.URI) == "" {
+		return errors.New("connection uri is required")
+	}
+	normalized, err := normalizeConnectionInput(input)
+	if err != nil {
+		return err
+	}
+
+	password := normalized.Password
+	hasPassword := password != ""
+	if password == "" && !input.ClearPassword && strings.TrimSpace(input.ID) != "" {
+		manager.profileMu.Lock()
+		_, profileErr := manager.repository.Get(ctx, strings.TrimSpace(input.ID))
+		if profileErr == nil {
+			password, hasPassword, err = manager.readPassword(ctx, strings.TrimSpace(input.ID))
+		}
+		manager.profileMu.Unlock()
+		if profileErr != nil {
+			return profileErr
+		}
+		if err != nil {
+			return err
+		}
+	}
+
+	uri, err := resolvedConnectionURI(SavedConnection{
+		URI:                    normalized.URI,
+		Username:               normalized.Username,
+		AuthenticationDatabase: normalized.AuthenticationDatabase,
+		HasPassword:            hasPassword,
+	}, password)
+	if err != nil {
+		return err
+	}
+
+	timeoutCtx, cancel := manager.timeoutContext(ctx)
+	defer cancel()
+	client, err := manager.connector(timeoutCtx, uri)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		disconnectCtx, disconnectCancel := context.WithTimeout(context.Background(), manager.effectiveTimeout())
+		defer disconnectCancel()
+		_ = client.Disconnect(disconnectCtx)
+	}()
+	return client.Ping(timeoutCtx)
+}
+
+func (manager *Manager) DuplicateConnection(ctx context.Context, id string) (SavedConnection, error) {
+	manager.profileMu.Lock()
+	defer manager.profileMu.Unlock()
+
+	original, err := manager.repository.Get(ctx, strings.TrimSpace(id))
+	if err != nil {
+		return SavedConnection{}, err
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	duplicate := SavedConnection{
+		ID:                     uuid.NewString(),
+		Name:                   original.Name + " Copy",
+		URI:                    original.URI,
+		Username:               original.Username,
+		AuthenticationDatabase: original.AuthenticationDatabase,
+		HasPassword:            false,
+		CreatedAt:              now,
+		UpdatedAt:              now,
+	}
+	if err := manager.repository.Save(ctx, duplicate); err != nil {
+		return SavedConnection{}, err
+	}
+	return duplicate, nil
+}
+
+func (manager *Manager) DeleteConnection(ctx context.Context, id string) error {
+	manager.profileMu.Lock()
+	defer manager.profileMu.Unlock()
+
+	manager.mu.Lock()
+	client := manager.active[id]
+	delete(manager.active, id)
+	manager.mu.Unlock()
+
+	var disconnectErr error
+	if client != nil {
+		disconnectCtx, cancel := manager.timeoutContext(ctx)
+		disconnectErr = client.Disconnect(disconnectCtx)
+		cancel()
+	}
+	if err := manager.repository.Delete(ctx, id); err != nil {
+		return errors.Join(disconnectErr, err)
+	}
+	return errors.Join(disconnectErr, manager.vault.Delete(ctx, secretKey(id)))
+}
+
+func (manager *Manager) IsConnected(id string) bool {
+	manager.mu.RLock()
+	defer manager.mu.RUnlock()
+	_, ok := manager.active[id]
+	return ok
+}
+
 func (manager *Manager) Connect(ctx context.Context, id string) error {
 	saved, err := manager.connection(id)
 	if err != nil {
@@ -224,8 +327,14 @@ func (manager *Manager) Connect(ctx context.Context, id string) error {
 	}
 
 	manager.mu.Lock()
+	previous := manager.active[id]
 	manager.active[id] = client
 	manager.mu.Unlock()
+	if previous != nil {
+		disconnectCtx, disconnectCancel := context.WithTimeout(context.Background(), manager.effectiveTimeout())
+		_ = previous.Disconnect(disconnectCtx)
+		disconnectCancel()
+	}
 
 	return nil
 }
@@ -450,12 +559,14 @@ func (manager *Manager) activeClient(id string) (Client, error) {
 }
 
 func (manager *Manager) timeoutContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	timeout := manager.Timeout
-	if timeout <= 0 {
-		timeout = defaultTimeout
-	}
+	return context.WithTimeout(ctx, manager.effectiveTimeout())
+}
 
-	return context.WithTimeout(ctx, timeout)
+func (manager *Manager) effectiveTimeout() time.Duration {
+	if manager.Timeout <= 0 {
+		return defaultTimeout
+	}
+	return manager.Timeout
 }
 
 func (manager *Manager) readPassword(ctx context.Context, id string) (string, bool, error) {
