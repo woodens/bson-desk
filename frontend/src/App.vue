@@ -709,10 +709,6 @@ function openInsert() {
   setStatus('Insert is unavailable until document CRUD is enabled.');
 }
 
-function exportDocuments() {
-  setStatus('Export is unavailable until document queries are enabled.');
-}
-
 function openDocumentUpdate() {
   if (!activeCollection.value || !selectedDocument.value) {
     return;
@@ -784,7 +780,7 @@ onMounted(refreshConnections);
 
 <template>
   <main class="app-shell" aria-label="BSON Desk MongoDB workspace">
-    <aside class="sidebar" aria-label="Connections and explorer">
+    <aside class="sidebar" aria-label="Connections and explorer" data-testid="explorer">
       <div class="brand-block">
         <img class="brand-mark brand-logo" :src="brandMark" alt="" aria-hidden="true" />
         <div>
@@ -899,7 +895,7 @@ onMounted(refreshConnections);
       </section>
     </aside>
 
-    <section class="workspace" aria-label="Collection workspace">
+    <section class="workspace" aria-label="Collection workspace" data-testid="document-workspace">
       <template v-if="activeCollection">
         <header class="workspace-header">
           <div>
@@ -919,7 +915,6 @@ onMounted(refreshConnections);
             >
               Update
             </button>
-            <button class="ghost" type="button" :disabled="backendMode === 'wails'" @click="exportDocuments">Export</button>
             <button class="danger" type="button" :disabled="backendMode === 'wails'" @click="openDeletePreview">Delete</button>
           </div>
         </header>
