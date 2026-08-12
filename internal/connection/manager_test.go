@@ -289,6 +289,88 @@ func TestReplaceDocumentUsesActiveClient(t *testing.T) {
 	}
 }
 
+func TestManagerUsesInjectedRepository(t *testing.T) {
+	t.Parallel()
+
+	repository := NewMemoryRepository()
+	secretStore := vault.NewMemory()
+	first := NewManagerWithRepository(repository, secretStore, nil)
+	saved, err := first.SaveConnection(context.Background(), SaveConnectionInput{
+		Name: "Shared",
+		URI:  "mongodb://localhost:27017",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+
+	second := NewManagerWithRepository(repository, secretStore, nil)
+	listed := second.ListConnections()
+	if len(listed) != 1 || listed[0] != saved {
+		t.Fatalf("second manager did not read repository state: %#v", listed)
+	}
+}
+
+func TestSaveConnectionPreservesCreatedAt(t *testing.T) {
+	t.Parallel()
+
+	repository := NewMemoryRepository()
+	if err := repository.Save(context.Background(), SavedConnection{
+		ID:          "existing",
+		Name:        "Before",
+		RedactedURI: "mongodb://localhost:27017",
+		CreatedAt:   "2026-01-02T03:04:05Z",
+		UpdatedAt:   "2026-01-02T03:04:05Z",
+	}); err != nil {
+		t.Fatalf("seed repository: %v", err)
+	}
+
+	manager := NewManagerWithRepository(repository, vault.NewMemory(), nil)
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		ID:   "existing",
+		Name: "After",
+		URI:  "mongodb://localhost:27018",
+	})
+	if err != nil {
+		t.Fatalf("update connection: %v", err)
+	}
+	if saved.CreatedAt != "2026-01-02T03:04:05Z" {
+		t.Fatalf("createdAt changed: %q", saved.CreatedAt)
+	}
+}
+
+func TestSaveConnectionRemovesNewSecretWhenRepositorySaveFails(t *testing.T) {
+	t.Parallel()
+
+	saveErr := errors.New("save metadata")
+	repository := &saveFailingRepository{
+		Repository: NewMemoryRepository(),
+		err:        saveErr,
+	}
+	secretStore := vault.NewMemory()
+	manager := NewManagerWithRepository(repository, secretStore, nil)
+
+	_, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		ID:   "new-connection",
+		Name: "Local",
+		URI:  "mongodb://localhost:27017",
+	})
+	if !errors.Is(err, saveErr) {
+		t.Fatalf("expected repository save error, got %v", err)
+	}
+	if _, err := secretStore.Get(context.Background(), secretKey("new-connection")); !errors.Is(err, vault.ErrSecretNotFound) {
+		t.Fatalf("new vault secret was not removed: %v", err)
+	}
+}
+
+type saveFailingRepository struct {
+	Repository
+	err error
+}
+
+func (repository *saveFailingRepository) Save(context.Context, SavedConnection) error {
+	return repository.err
+}
+
 func containsAny(value string, needles ...string) bool {
 	for _, needle := range needles {
 		if len(needle) > 0 && contains(value, needle) {

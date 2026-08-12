@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -62,14 +61,21 @@ type SavedConnection struct {
 type Manager struct {
 	Timeout time.Duration
 
-	mu          sync.RWMutex
-	vault       vault.Store
-	connector   Connector
-	connections map[string]SavedConnection
-	active      map[string]Client
+	mu         sync.RWMutex
+	repository Repository
+	vault      vault.Store
+	connector  Connector
+	active     map[string]Client
 }
 
 func NewManager(secretStore vault.Store, connector Connector) *Manager {
+	return NewManagerWithRepository(NewMemoryRepository(), secretStore, connector)
+}
+
+func NewManagerWithRepository(repository Repository, secretStore vault.Store, connector Connector) *Manager {
+	if repository == nil {
+		repository = NewMemoryRepository()
+	}
 	if secretStore == nil {
 		secretStore = vault.NewMemory()
 	}
@@ -78,11 +84,11 @@ func NewManager(secretStore vault.Store, connector Connector) *Manager {
 	}
 
 	return &Manager{
-		Timeout:     defaultTimeout,
-		vault:       secretStore,
-		connector:   connector,
-		connections: make(map[string]SavedConnection),
-		active:      make(map[string]Client),
+		Timeout:    defaultTimeout,
+		repository: repository,
+		vault:      secretStore,
+		connector:  connector,
+		active:     make(map[string]Client),
 	}
 }
 
@@ -109,19 +115,21 @@ func (manager *Manager) SaveConnection(ctx context.Context, input SaveConnection
 		id = uuid.NewString()
 	}
 
-	manager.mu.Lock()
-	defer manager.mu.Unlock()
-
-	existing := manager.connections[id]
-	if existing.CreatedAt == "" {
-		existing.CreatedAt = now
+	existing, err := manager.repository.Get(ctx, id)
+	isNew := errors.Is(err, ErrConnectionNotFound)
+	if err != nil && !isNew {
+		return SavedConnection{}, err
+	}
+	createdAt := existing.CreatedAt
+	if createdAt == "" {
+		createdAt = now
 	}
 
 	saved := SavedConnection{
 		ID:          id,
 		Name:        strings.TrimSpace(input.Name),
 		RedactedURI: redactedURI,
-		CreatedAt:   existing.CreatedAt,
+		CreatedAt:   createdAt,
 		UpdatedAt:   now,
 	}
 
@@ -129,23 +137,21 @@ func (manager *Manager) SaveConnection(ctx context.Context, input SaveConnection
 		return SavedConnection{}, err
 	}
 
-	manager.connections[id] = saved
+	if err := manager.repository.Save(ctx, saved); err != nil {
+		if isNew {
+			_ = manager.vault.Delete(ctx, secretKey(id))
+		}
+		return SavedConnection{}, err
+	}
+
 	return saved, nil
 }
 
 func (manager *Manager) ListConnections() []SavedConnection {
-	manager.mu.RLock()
-	defer manager.mu.RUnlock()
-
-	connections := make([]SavedConnection, 0, len(manager.connections))
-	for _, connection := range manager.connections {
-		connections = append(connections, connection)
+	connections, err := manager.repository.List(context.Background())
+	if err != nil {
+		return []SavedConnection{}
 	}
-
-	sort.Slice(connections, func(left, right int) bool {
-		return connections[left].Name < connections[right].Name
-	})
-
 	return connections
 }
 
@@ -333,15 +339,7 @@ func RedactConnectionURI(rawURI string) (string, error) {
 }
 
 func (manager *Manager) connection(id string) (SavedConnection, error) {
-	manager.mu.RLock()
-	defer manager.mu.RUnlock()
-
-	connection, ok := manager.connections[id]
-	if !ok {
-		return SavedConnection{}, ErrConnectionNotFound
-	}
-
-	return connection, nil
+	return manager.repository.Get(context.Background(), id)
 }
 
 func (manager *Manager) activeClient(id string) (Client, error) {
