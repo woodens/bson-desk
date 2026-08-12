@@ -461,6 +461,68 @@ func TestDeleteConnectionRemovesProfilePasswordAndActiveClient(t *testing.T) {
 	}
 }
 
+func TestDeleteConnectionKeepsProfileWhenPasswordDeleteFails(t *testing.T) {
+	t.Parallel()
+
+	repository := NewMemoryRepository()
+	secretStore := &deleteFailingStore{Store: vault.NewMemory(), err: errors.New("keychain unavailable")}
+	manager := NewManagerWithRepository(repository, secretStore, nil)
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name: "Local", URI: "mongodb://localhost:27017", Username: "user", Password: "secret",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	err = manager.DeleteConnection(context.Background(), saved.ID)
+	if !errors.Is(err, secretStore.err) {
+		t.Fatalf("expected password delete error, got %v", err)
+	}
+	if _, err := repository.Get(context.Background(), saved.ID); err != nil {
+		t.Fatalf("profile was deleted even though password remains: %v", err)
+	}
+}
+
+func TestDeleteConnectionRestoresPasswordWhenProfileDeleteFails(t *testing.T) {
+	t.Parallel()
+
+	deleteErr := errors.New("metadata unavailable")
+	repository := &deleteFailingRepository{Repository: NewMemoryRepository(), err: deleteErr}
+	secretStore := vault.NewMemory()
+	manager := NewManagerWithRepository(repository, secretStore, nil)
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name: "Local", URI: "mongodb://localhost:27017", Username: "user", Password: "secret",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	err = manager.DeleteConnection(context.Background(), saved.ID)
+	if !errors.Is(err, deleteErr) {
+		t.Fatalf("expected metadata delete error, got %v", err)
+	}
+	password, err := secretStore.Get(context.Background(), secretKey(saved.ID))
+	if err != nil || password != "secret" {
+		t.Fatalf("password was not restored: password=%q err=%v", password, err)
+	}
+}
+
+type deleteFailingStore struct {
+	vault.Store
+	err error
+}
+
+func (store *deleteFailingStore) Delete(context.Context, string) error {
+	return store.err
+}
+
+type deleteFailingRepository struct {
+	Repository
+	err error
+}
+
+func (repository *deleteFailingRepository) Delete(context.Context, string) error {
+	return repository.err
+}
+
 func TestFindDocumentsUsesActiveClient(t *testing.T) {
 	t.Parallel()
 

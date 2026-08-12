@@ -271,6 +271,13 @@ func (manager *Manager) DuplicateConnection(ctx context.Context, id string) (Sav
 func (manager *Manager) DeleteConnection(ctx context.Context, id string) error {
 	manager.profileMu.Lock()
 	defer manager.profileMu.Unlock()
+	if _, err := manager.repository.Get(ctx, id); err != nil {
+		return err
+	}
+	password, passwordExists, err := manager.readPassword(ctx, id)
+	if err != nil {
+		return err
+	}
 
 	manager.mu.Lock()
 	client := manager.active[id]
@@ -283,10 +290,19 @@ func (manager *Manager) DeleteConnection(ctx context.Context, id string) error {
 		disconnectErr = client.Disconnect(disconnectCtx)
 		cancel()
 	}
-	if err := manager.repository.Delete(ctx, id); err != nil {
-		return errors.Join(disconnectErr, err)
+	if passwordExists {
+		if err := manager.vault.Delete(ctx, secretKey(id)); err != nil {
+			return errors.Join(disconnectErr, err)
+		}
 	}
-	return errors.Join(disconnectErr, manager.vault.Delete(ctx, secretKey(id)))
+	if err := manager.repository.Delete(ctx, id); err != nil {
+		var rollbackErr error
+		if passwordExists {
+			rollbackErr = manager.vault.Set(ctx, secretKey(id), password)
+		}
+		return errors.Join(disconnectErr, err, rollbackErr)
+	}
+	return disconnectErr
 }
 
 func (manager *Manager) IsConnected(id string) bool {
