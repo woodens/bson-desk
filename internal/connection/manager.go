@@ -20,6 +20,7 @@ const defaultTimeout = 5 * time.Second
 var (
 	ErrConnectionNotFound = errors.New("connection not found")
 	ErrNotConnected       = errors.New("connection is not active")
+	ErrDocumentNotFound   = errors.New("document not found")
 )
 
 type Client interface {
@@ -28,7 +29,11 @@ type Client interface {
 	ListDatabaseNames(ctx context.Context) ([]string, error)
 	ListCollectionNames(ctx context.Context, database string) ([]string, error)
 	FindDocuments(ctx context.Context, database string, collection string, options FindOptions) ([]bson.Raw, error)
+	CountDocuments(ctx context.Context, database string, collection string, filter any) (int64, error)
+	FindOneDocument(ctx context.Context, database string, collection string, filter any) (bson.Raw, error)
+	InsertDocument(ctx context.Context, database string, collection string, document any) (any, error)
 	ReplaceDocument(ctx context.Context, database string, collection string, filter any, replacement any) (int64, int64, error)
+	DeleteDocument(ctx context.Context, database string, collection string, filter any) (int64, error)
 }
 
 type Connector func(ctx context.Context, uri string) (Client, error)
@@ -438,6 +443,36 @@ func (manager *Manager) FindDocuments(
 	return client.FindDocuments(timeoutCtx, database, collection, options)
 }
 
+func (manager *Manager) CountDocuments(ctx context.Context, id string, database string, collection string, filter any) (int64, error) {
+	client, err := manager.documentClient(id, database, collection)
+	if err != nil {
+		return 0, err
+	}
+	timeoutCtx, cancel := manager.timeoutContext(ctx)
+	defer cancel()
+	return client.CountDocuments(timeoutCtx, database, collection, filter)
+}
+
+func (manager *Manager) FindOneDocument(ctx context.Context, id string, database string, collection string, filter any) (bson.Raw, error) {
+	client, err := manager.documentClient(id, database, collection)
+	if err != nil {
+		return nil, err
+	}
+	timeoutCtx, cancel := manager.timeoutContext(ctx)
+	defer cancel()
+	return client.FindOneDocument(timeoutCtx, database, collection, filter)
+}
+
+func (manager *Manager) InsertDocument(ctx context.Context, id string, database string, collection string, document any) (any, error) {
+	client, err := manager.documentClient(id, database, collection)
+	if err != nil {
+		return nil, err
+	}
+	timeoutCtx, cancel := manager.timeoutContext(ctx)
+	defer cancel()
+	return client.InsertDocument(timeoutCtx, database, collection, document)
+}
+
 func (manager *Manager) ReplaceDocument(
 	ctx context.Context,
 	id string,
@@ -462,6 +497,16 @@ func (manager *Manager) ReplaceDocument(
 	defer cancel()
 
 	return client.ReplaceDocument(timeoutCtx, database, collection, filter, replacement)
+}
+
+func (manager *Manager) DeleteDocument(ctx context.Context, id string, database string, collection string, filter any) (int64, error) {
+	client, err := manager.documentClient(id, database, collection)
+	if err != nil {
+		return 0, err
+	}
+	timeoutCtx, cancel := manager.timeoutContext(ctx)
+	defer cancel()
+	return client.DeleteDocument(timeoutCtx, database, collection, filter)
 }
 
 type normalizedConnection struct {
@@ -572,6 +617,16 @@ func (manager *Manager) activeClient(id string) (Client, error) {
 	}
 
 	return client, nil
+}
+
+func (manager *Manager) documentClient(id string, database string, collection string) (Client, error) {
+	if strings.TrimSpace(database) == "" {
+		return nil, errors.New("database is required")
+	}
+	if strings.TrimSpace(collection) == "" {
+		return nil, errors.New("collection is required")
+	}
+	return manager.activeClient(id)
 }
 
 func (manager *Manager) timeoutContext(ctx context.Context) (context.Context, context.CancelFunc) {

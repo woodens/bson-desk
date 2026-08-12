@@ -10,6 +10,10 @@ export function DeleteConnection(arg1) {
   return window['go']['main']['App']['DeleteConnection'](arg1);
 }
 
+export function DeleteDocument(arg1) {
+  return window['go']['main']['App']['DeleteDocument'](arg1);
+}
+
 export function Disconnect(arg1) {
   return window['go']['main']['App']['Disconnect'](arg1);
 }
@@ -22,8 +26,16 @@ export function FindDocuments(arg1) {
   return window['go']['main']['App']['FindDocuments'](arg1);
 }
 
+export function GetDocument(arg1) {
+  return window['go']['main']['App']['GetDocument'](arg1);
+}
+
 export function Greet(arg1) {
   return window['go']['main']['App']['Greet'](arg1);
+}
+
+export function InsertDocument(arg1) {
+  return window['go']['main']['App']['InsertDocument'](arg1);
 }
 
 export function IsConnected(arg1) {
@@ -44,6 +56,10 @@ export function ListDatabases(arg1) {
 
 export function Ping(arg1) {
   return window['go']['main']['App']['Ping'](arg1);
+}
+
+export function ReplaceDocument(arg1) {
+  return window['go']['main']['App']['ReplaceDocument'](arg1);
 }
 
 export function SaveConnection(arg1) {

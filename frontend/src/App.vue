@@ -688,7 +688,7 @@ async function loadDocuments(collectionItem = activeCollection.value) {
       return;
     }
 
-    collectionItem.documents = page.documents ?? [];
+    collectionItem.documents = (page.documents ?? []).map((row) => row.document);
     querySkip.value = page.skip;
     queryLimit.value = page.limit;
     selectedDocumentIndex.value = 0;

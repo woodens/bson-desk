@@ -31,6 +31,25 @@ type fakeClient struct {
 	modified      int64
 }
 
+func (client *fakeClient) CountDocuments(context.Context, string, string, any) (int64, error) {
+	return int64(len(client.documents)), nil
+}
+
+func (client *fakeClient) FindOneDocument(context.Context, string, string, any) (bson.Raw, error) {
+	if len(client.documents) == 0 {
+		return nil, ErrDocumentNotFound
+	}
+	return client.documents[0], nil
+}
+
+func (client *fakeClient) InsertDocument(context.Context, string, string, any) (any, error) {
+	return "inserted", nil
+}
+
+func (client *fakeClient) DeleteDocument(context.Context, string, string, any) (int64, error) {
+	return 1, nil
+}
+
 func (client *fakeClient) Ping(context.Context) error {
 	client.pings++
 	return client.pingErr

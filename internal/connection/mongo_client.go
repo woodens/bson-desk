@@ -78,6 +78,30 @@ func (client *MongoClient) FindDocuments(
 	return documents, nil
 }
 
+func (client *MongoClient) CountDocuments(ctx context.Context, database string, collection string, filter any) (int64, error) {
+	return client.client.Database(database).Collection(collection).CountDocuments(ctx, filter)
+}
+
+func (client *MongoClient) FindOneDocument(ctx context.Context, database string, collection string, filter any) (bson.Raw, error) {
+	var raw bson.Raw
+	err := client.client.Database(database).Collection(collection).FindOne(ctx, filter).Decode(&raw)
+	if err == mongo.ErrNoDocuments {
+		return nil, ErrDocumentNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return append(bson.Raw(nil), raw...), nil
+}
+
+func (client *MongoClient) InsertDocument(ctx context.Context, database string, collection string, document any) (any, error) {
+	result, err := client.client.Database(database).Collection(collection).InsertOne(ctx, document)
+	if err != nil {
+		return nil, err
+	}
+	return result.InsertedID, nil
+}
+
 func (client *MongoClient) ReplaceDocument(
 	ctx context.Context,
 	database string,
@@ -91,4 +115,12 @@ func (client *MongoClient) ReplaceDocument(
 	}
 
 	return result.MatchedCount, result.ModifiedCount, nil
+}
+
+func (client *MongoClient) DeleteDocument(ctx context.Context, database string, collection string, filter any) (int64, error) {
+	result, err := client.client.Database(database).Collection(collection).DeleteOne(ctx, filter)
+	if err != nil {
+		return 0, err
+	}
+	return result.DeletedCount, nil
 }

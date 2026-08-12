@@ -55,6 +55,64 @@ export namespace connection {
 
 export namespace document {
 
+	export class DeleteInput {
+	    connectionId: string;
+	    database: string;
+	    collection: string;
+	    identity: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DeleteInput(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionId = source["connectionId"];
+	        this.database = source["database"];
+	        this.collection = source["collection"];
+	        this.identity = source["identity"];
+	    }
+	}
+	export class DeleteResult {
+	    deletedCount: number;
+
+	    static createFrom(source: any = {}) {
+	        return new DeleteResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.deletedCount = source["deletedCount"];
+	    }
+	}
+	export class DocumentResult {
+	    identity: string;
+	    document: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DocumentResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.identity = source["identity"];
+	        this.document = source["document"];
+	    }
+	}
+	export class DocumentRow {
+	    identity: string;
+	    document: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DocumentRow(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.identity = source["identity"];
+	        this.document = source["document"];
+	    }
+	}
 	export class FindInput {
 	    connectionId: string;
 	    database: string;
@@ -81,9 +139,58 @@ export namespace document {
 	        this.limit = source["limit"];
 	    }
 	}
+	export class GetInput {
+	    connectionId: string;
+	    database: string;
+	    collection: string;
+	    identity: string;
+
+	    static createFrom(source: any = {}) {
+	        return new GetInput(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionId = source["connectionId"];
+	        this.database = source["database"];
+	        this.collection = source["collection"];
+	        this.identity = source["identity"];
+	    }
+	}
+	export class InsertInput {
+	    connectionId: string;
+	    database: string;
+	    collection: string;
+	    document: string;
+
+	    static createFrom(source: any = {}) {
+	        return new InsertInput(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionId = source["connectionId"];
+	        this.database = source["database"];
+	        this.collection = source["collection"];
+	        this.document = source["document"];
+	    }
+	}
+	export class InsertResult {
+	    identity: string;
+
+	    static createFrom(source: any = {}) {
+	        return new InsertResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.identity = source["identity"];
+	    }
+	}
 	export class Page {
-	    documents: string[];
+	    documents: DocumentRow[];
 	    count: number;
+	    total: number;
 	    skip: number;
 	    limit: number;
 
@@ -93,10 +200,63 @@ export namespace document {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.documents = source["documents"];
+	        this.documents = this.convertValues(source["documents"], DocumentRow);
 	        this.count = source["count"];
+	        this.total = source["total"];
 	        this.skip = source["skip"];
 	        this.limit = source["limit"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ReplaceInput {
+	    connectionId: string;
+	    database: string;
+	    collection: string;
+	    identity: string;
+	    replacement: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ReplaceInput(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionId = source["connectionId"];
+	        this.database = source["database"];
+	        this.collection = source["collection"];
+	        this.identity = source["identity"];
+	        this.replacement = source["replacement"];
+	    }
+	}
+	export class ReplaceResult {
+	    matchedCount: number;
+	    modifiedCount: number;
+
+	    static createFrom(source: any = {}) {
+	        return new ReplaceResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.matchedCount = source["matchedCount"];
+	        this.modifiedCount = source["modifiedCount"];
 	    }
 	}
 	export class UpdateInput {
@@ -117,20 +277,6 @@ export namespace document {
 	        this.collection = source["collection"];
 	        this.filter = source["filter"];
 	        this.replacement = source["replacement"];
-	    }
-	}
-	export class UpdateResult {
-	    matchedCount: number;
-	    modifiedCount: number;
-
-	    static createFrom(source: any = {}) {
-	        return new UpdateResult(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.matchedCount = source["matchedCount"];
-	        this.modifiedCount = source["modifiedCount"];
 	    }
 	}
 

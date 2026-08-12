@@ -151,6 +151,38 @@ func (a *App) FindDocuments(input document.FindInput) (document.Page, error) {
 	return page, redactAppError(err)
 }
 
+func (a *App) GetDocument(input document.GetInput) (document.DocumentResult, error) {
+	if err := a.readyError(); err != nil {
+		return document.DocumentResult{}, err
+	}
+	result, err := a.documents.Get(a.operationContext(), input)
+	return result, redactAppError(err)
+}
+
+func (a *App) InsertDocument(input document.InsertInput) (document.InsertResult, error) {
+	if err := a.readyError(); err != nil {
+		return document.InsertResult{}, err
+	}
+	result, err := a.documents.Insert(a.operationContext(), input)
+	return result, redactAppError(err)
+}
+
+func (a *App) ReplaceDocument(input document.ReplaceInput) (document.ReplaceResult, error) {
+	if err := a.readyError(); err != nil {
+		return document.ReplaceResult{}, err
+	}
+	result, err := a.documents.Replace(a.operationContext(), input)
+	return result, redactAppError(err)
+}
+
+func (a *App) DeleteDocument(input document.DeleteInput) (document.DeleteResult, error) {
+	if err := a.readyError(); err != nil {
+		return document.DeleteResult{}, err
+	}
+	result, err := a.documents.Delete(a.operationContext(), input)
+	return result, redactAppError(err)
+}
+
 func (a *App) UpdateDocument(input document.UpdateInput) (document.UpdateResult, error) {
 	if err := a.readyError(); err != nil {
 		return document.UpdateResult{}, err

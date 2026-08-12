@@ -16,22 +16,15 @@ const (
 	MaxLimit     int64 = 500
 )
 
+var ErrDocumentStale = errors.New("document no longer exists")
+
 type RawReader interface {
-	FindDocuments(
-		ctx context.Context,
-		connectionID string,
-		database string,
-		collection string,
-		options connection.FindOptions,
-	) ([]bson.Raw, error)
-	ReplaceDocument(
-		ctx context.Context,
-		connectionID string,
-		database string,
-		collection string,
-		filter any,
-		replacement any,
-	) (int64, int64, error)
+	FindDocuments(context.Context, string, string, string, connection.FindOptions) ([]bson.Raw, error)
+	CountDocuments(context.Context, string, string, string, any) (int64, error)
+	FindOneDocument(context.Context, string, string, string, any) (bson.Raw, error)
+	InsertDocument(context.Context, string, string, string, any) (any, error)
+	ReplaceDocument(context.Context, string, string, string, any, any) (int64, int64, error)
+	DeleteDocument(context.Context, string, string, string, any) (int64, error)
 }
 
 type FindInput struct {
@@ -45,13 +38,68 @@ type FindInput struct {
 	Limit        int64  `json:"limit"`
 }
 
-type Page struct {
-	Documents []string `json:"documents"`
-	Count     int      `json:"count"`
-	Skip      int64    `json:"skip"`
-	Limit     int64    `json:"limit"`
+type DocumentRow struct {
+	Identity string `json:"identity"`
+	Document string `json:"document"`
 }
 
+type Page struct {
+	Documents []DocumentRow `json:"documents"`
+	Count     int           `json:"count"`
+	Total     int64         `json:"total"`
+	Skip      int64         `json:"skip"`
+	Limit     int64         `json:"limit"`
+}
+
+type GetInput struct {
+	ConnectionID string `json:"connectionId"`
+	Database     string `json:"database"`
+	Collection   string `json:"collection"`
+	Identity     string `json:"identity"`
+}
+
+type DocumentResult struct {
+	Identity string `json:"identity"`
+	Document string `json:"document"`
+}
+
+type InsertInput struct {
+	ConnectionID string `json:"connectionId"`
+	Database     string `json:"database"`
+	Collection   string `json:"collection"`
+	Document     string `json:"document"`
+}
+
+type InsertResult struct {
+	Identity string `json:"identity"`
+}
+
+type ReplaceInput struct {
+	ConnectionID string `json:"connectionId"`
+	Database     string `json:"database"`
+	Collection   string `json:"collection"`
+	Identity     string `json:"identity"`
+	Replacement  string `json:"replacement"`
+}
+
+type ReplaceResult struct {
+	MatchedCount  int64 `json:"matchedCount"`
+	ModifiedCount int64 `json:"modifiedCount"`
+}
+
+type DeleteInput struct {
+	ConnectionID string `json:"connectionId"`
+	Database     string `json:"database"`
+	Collection   string `json:"collection"`
+	Identity     string `json:"identity"`
+}
+
+type DeleteResult struct {
+	DeletedCount int64 `json:"deletedCount"`
+}
+
+// UpdateInput remains as a compatibility binding while the frontend migrates
+// from the old editor to ReplaceInput.
 type UpdateInput struct {
 	ConnectionID string `json:"connectionId"`
 	Database     string `json:"database"`
@@ -60,10 +108,7 @@ type UpdateInput struct {
 	Replacement  string `json:"replacement"`
 }
 
-type UpdateResult struct {
-	MatchedCount  int64 `json:"matchedCount"`
-	ModifiedCount int64 `json:"modifiedCount"`
-}
+type UpdateResult = ReplaceResult
 
 type Service struct {
 	reader RawReader
@@ -74,19 +119,10 @@ func NewService(reader RawReader) *Service {
 }
 
 func (service *Service) Find(ctx context.Context, input FindInput) (Page, error) {
-	if service.reader == nil {
-		return Page{}, errors.New("document reader is required")
+	connectionID, database, collection, err := service.validateTarget(input.ConnectionID, input.Database, input.Collection)
+	if err != nil {
+		return Page{}, err
 	}
-	if strings.TrimSpace(input.ConnectionID) == "" {
-		return Page{}, errors.New("connection id is required")
-	}
-	if strings.TrimSpace(input.Database) == "" {
-		return Page{}, errors.New("database is required")
-	}
-	if strings.TrimSpace(input.Collection) == "" {
-		return Page{}, errors.New("collection is required")
-	}
-
 	filter, err := parseDocument("filter", input.Filter, false)
 	if err != nil {
 		return Page{}, err
@@ -94,7 +130,7 @@ func (service *Service) Find(ctx context.Context, input FindInput) (Page, error)
 	if filter == nil {
 		filter = bson.D{}
 	}
-	sort, err := parseDocument("sort", input.Sort, false)
+	sortDocument, err := parseDocument("sort", input.Sort, false)
 	if err != nil {
 		return Page{}, err
 	}
@@ -102,13 +138,8 @@ func (service *Service) Find(ctx context.Context, input FindInput) (Page, error)
 	if err != nil {
 		return Page{}, err
 	}
-	var sortOption any
-	if len(sort) > 0 {
-		sortOption = sort
-	}
-	var projectionOption any
-	if len(projection) > 0 {
-		projectionOption = projection
+	if projectionExcludesID(projection) {
+		return Page{}, errors.New("projection cannot exclude _id because document identity is required")
 	}
 	if input.Skip < 0 {
 		return Page{}, errors.New("skip cannot be negative")
@@ -122,84 +153,162 @@ func (service *Service) Find(ctx context.Context, input FindInput) (Page, error)
 		limit = MaxLimit
 	}
 
-	documents, err := service.reader.FindDocuments(
-		ctx,
-		strings.TrimSpace(input.ConnectionID),
-		strings.TrimSpace(input.Database),
-		strings.TrimSpace(input.Collection),
-		connection.FindOptions{
-			Filter:     filter,
-			Sort:       sortOption,
-			Projection: projectionOption,
-			Skip:       input.Skip,
-			Limit:      limit,
-		},
-	)
+	total, err := service.reader.CountDocuments(ctx, connectionID, database, collection, filter)
+	if err != nil {
+		return Page{}, err
+	}
+	options := connection.FindOptions{Filter: filter, Skip: input.Skip, Limit: limit}
+	if len(sortDocument) > 0 {
+		options.Sort = sortDocument
+	}
+	if len(projection) > 0 {
+		options.Projection = projection
+	}
+	documents, err := service.reader.FindDocuments(ctx, connectionID, database, collection, options)
 	if err != nil {
 		return Page{}, err
 	}
 
 	page := Page{
-		Documents: make([]string, 0, len(documents)),
+		Documents: make([]DocumentRow, 0, len(documents)),
 		Count:     len(documents),
+		Total:     total,
 		Skip:      input.Skip,
 		Limit:     limit,
 	}
 	for _, raw := range documents {
-		encoded, err := bson.MarshalExtJSON(raw, false, false)
+		identity, err := identityFromRaw(raw)
 		if err != nil {
-			return Page{}, fmt.Errorf("encode document: %w", err)
+			return Page{}, err
 		}
-		page.Documents = append(page.Documents, string(encoded))
+		document, err := encodeDocument(raw)
+		if err != nil {
+			return Page{}, err
+		}
+		page.Documents = append(page.Documents, DocumentRow{Identity: identity, Document: document})
 	}
-
 	return page, nil
 }
 
-func (service *Service) Update(ctx context.Context, input UpdateInput) (UpdateResult, error) {
-	if service.reader == nil {
-		return UpdateResult{}, errors.New("document reader is required")
+func (service *Service) Get(ctx context.Context, input GetInput) (DocumentResult, error) {
+	connectionID, database, collection, err := service.validateTarget(input.ConnectionID, input.Database, input.Collection)
+	if err != nil {
+		return DocumentResult{}, err
 	}
-	if strings.TrimSpace(input.ConnectionID) == "" {
-		return UpdateResult{}, errors.New("connection id is required")
+	identity, identityJSON, err := parseIdentity(input.Identity)
+	if err != nil {
+		return DocumentResult{}, err
 	}
-	if strings.TrimSpace(input.Database) == "" {
-		return UpdateResult{}, errors.New("database is required")
+	raw, err := service.reader.FindOneDocument(ctx, connectionID, database, collection, identity)
+	if errors.Is(err, connection.ErrDocumentNotFound) {
+		return DocumentResult{}, ErrDocumentStale
 	}
-	if strings.TrimSpace(input.Collection) == "" {
-		return UpdateResult{}, errors.New("collection is required")
+	if err != nil {
+		return DocumentResult{}, err
 	}
+	document, err := encodeDocument(raw)
+	if err != nil {
+		return DocumentResult{}, err
+	}
+	return DocumentResult{Identity: identityJSON, Document: document}, nil
+}
 
-	filter, err := parseDocument("update filter", input.Filter, true)
+func (service *Service) Insert(ctx context.Context, input InsertInput) (InsertResult, error) {
+	connectionID, database, collection, err := service.validateTarget(input.ConnectionID, input.Database, input.Collection)
 	if err != nil {
-		return UpdateResult{}, err
+		return InsertResult{}, err
 	}
-	if !hasKey(filter, "_id") {
-		return UpdateResult{}, errors.New("update filter must contain _id")
-	}
-	replacement, err := parseDocument("replacement", input.Replacement, true)
+	document, err := parseDocument("insert document", input.Document, true)
 	if err != nil {
-		return UpdateResult{}, err
+		return InsertResult{}, err
+	}
+	insertedID, err := service.reader.InsertDocument(ctx, connectionID, database, collection, document)
+	if err != nil {
+		return InsertResult{}, err
+	}
+	identity, err := encodeIdentity(bson.D{{Key: "_id", Value: insertedID}})
+	if err != nil {
+		return InsertResult{}, err
+	}
+	return InsertResult{Identity: identity}, nil
+}
+
+func (service *Service) Replace(ctx context.Context, input ReplaceInput) (ReplaceResult, error) {
+	connectionID, database, collection, err := service.validateTarget(input.ConnectionID, input.Database, input.Collection)
+	if err != nil {
+		return ReplaceResult{}, err
+	}
+	identity, _, err := parseIdentity(input.Identity)
+	if err != nil {
+		return ReplaceResult{}, err
+	}
+	replacement, err := parseDocument("replacement document", input.Replacement, true)
+	if err != nil {
+		return ReplaceResult{}, err
 	}
 	for _, element := range replacement {
 		if strings.HasPrefix(element.Key, "$") {
-			return UpdateResult{}, errors.New("replacement cannot contain update operators")
+			return ReplaceResult{}, errors.New("replacement document cannot contain update operators")
 		}
 	}
+	replacement = removeKey(replacement, "_id")
 
-	matched, modified, err := service.reader.ReplaceDocument(
-		ctx,
-		strings.TrimSpace(input.ConnectionID),
-		strings.TrimSpace(input.Database),
-		strings.TrimSpace(input.Collection),
-		filter,
-		replacement,
-	)
+	matched, modified, err := service.reader.ReplaceDocument(ctx, connectionID, database, collection, identity, replacement)
 	if err != nil {
-		return UpdateResult{}, err
+		return ReplaceResult{}, err
 	}
+	if matched == 0 {
+		return ReplaceResult{}, ErrDocumentStale
+	}
+	return ReplaceResult{MatchedCount: matched, ModifiedCount: modified}, nil
+}
 
-	return UpdateResult{MatchedCount: matched, ModifiedCount: modified}, nil
+func (service *Service) Delete(ctx context.Context, input DeleteInput) (DeleteResult, error) {
+	connectionID, database, collection, err := service.validateTarget(input.ConnectionID, input.Database, input.Collection)
+	if err != nil {
+		return DeleteResult{}, err
+	}
+	identity, _, err := parseIdentity(input.Identity)
+	if err != nil {
+		return DeleteResult{}, err
+	}
+	deleted, err := service.reader.DeleteDocument(ctx, connectionID, database, collection, identity)
+	if err != nil {
+		return DeleteResult{}, err
+	}
+	if deleted == 0 {
+		return DeleteResult{}, ErrDocumentStale
+	}
+	return DeleteResult{DeletedCount: deleted}, nil
+}
+
+func (service *Service) Update(ctx context.Context, input UpdateInput) (UpdateResult, error) {
+	return service.Replace(ctx, ReplaceInput{
+		ConnectionID: input.ConnectionID,
+		Database:     input.Database,
+		Collection:   input.Collection,
+		Identity:     input.Filter,
+		Replacement:  input.Replacement,
+	})
+}
+
+func (service *Service) validateTarget(connectionID string, database string, collection string) (string, string, string, error) {
+	if service.reader == nil {
+		return "", "", "", errors.New("document reader is required")
+	}
+	connectionID = strings.TrimSpace(connectionID)
+	database = strings.TrimSpace(database)
+	collection = strings.TrimSpace(collection)
+	if connectionID == "" {
+		return "", "", "", errors.New("connection id is required")
+	}
+	if database == "" {
+		return "", "", "", errors.New("database is required")
+	}
+	if collection == "" {
+		return "", "", "", errors.New("collection is required")
+	}
+	return connectionID, database, collection, nil
 }
 
 func parseDocument(name string, value string, required bool) (bson.D, error) {
@@ -210,7 +319,6 @@ func parseDocument(name string, value string, required bool) (bson.D, error) {
 		}
 		return nil, nil
 	}
-
 	var document bson.D
 	if err := bson.UnmarshalExtJSON([]byte(trimmed), false, &document); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", name, err)
@@ -218,8 +326,75 @@ func parseDocument(name string, value string, required bool) (bson.D, error) {
 	if len(document) == 0 && !required {
 		return nil, nil
 	}
-
 	return document, nil
+}
+
+func parseIdentity(value string) (bson.D, string, error) {
+	identity, err := parseDocument("document identity", value, true)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(identity) != 1 || identity[0].Key != "_id" {
+		return nil, "", errors.New("document identity must contain exactly one _id field")
+	}
+	encoded, err := encodeIdentity(identity)
+	if err != nil {
+		return nil, "", err
+	}
+	return identity, encoded, nil
+}
+
+func identityFromRaw(raw bson.Raw) (string, error) {
+	value, err := raw.LookupErr("_id")
+	if err != nil {
+		return "", errors.New("query result does not contain required _id field")
+	}
+	return encodeIdentity(bson.D{{Key: "_id", Value: value}})
+}
+
+func encodeIdentity(identity bson.D) (string, error) {
+	encoded, err := bson.MarshalExtJSON(identity, true, false)
+	if err != nil {
+		return "", fmt.Errorf("encode document identity: %w", err)
+	}
+	return string(encoded), nil
+}
+
+func encodeDocument(raw bson.Raw) (string, error) {
+	encoded, err := bson.MarshalExtJSON(raw, true, false)
+	if err != nil {
+		return "", fmt.Errorf("encode document: %w", err)
+	}
+	return string(encoded), nil
+}
+
+func projectionExcludesID(projection bson.D) bool {
+	for _, element := range projection {
+		if element.Key != "_id" {
+			continue
+		}
+		switch value := element.Value.(type) {
+		case bool:
+			return !value
+		case int32:
+			return value == 0
+		case int64:
+			return value == 0
+		case float64:
+			return value == 0
+		}
+	}
+	return false
+}
+
+func removeKey(document bson.D, key string) bson.D {
+	result := make(bson.D, 0, len(document))
+	for _, element := range document {
+		if element.Key != key {
+			result = append(result, element)
+		}
+	}
+	return result
 }
 
 func hasKey(document bson.D, key string) bool {
@@ -228,6 +403,5 @@ func hasKey(document bson.D, key string) bool {
 			return true
 		}
 	}
-
 	return false
 }

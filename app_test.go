@@ -20,6 +20,33 @@ type appFakeClient struct {
 	collections map[string][]string
 	documents   []bson.Raw
 	disconnects int
+	insertedID  any
+	deleted     int64
+}
+
+func (client *appFakeClient) CountDocuments(context.Context, string, string, any) (int64, error) {
+	return int64(len(client.documents)), nil
+}
+
+func (client *appFakeClient) FindOneDocument(context.Context, string, string, any) (bson.Raw, error) {
+	if len(client.documents) == 0 {
+		return nil, connection.ErrDocumentNotFound
+	}
+	return client.documents[0], nil
+}
+
+func (client *appFakeClient) InsertDocument(context.Context, string, string, any) (any, error) {
+	if client.insertedID == nil {
+		return "inserted", nil
+	}
+	return client.insertedID, nil
+}
+
+func (client *appFakeClient) DeleteDocument(context.Context, string, string, any) (int64, error) {
+	if client.deleted == 0 {
+		return 1, nil
+	}
+	return client.deleted, nil
 }
 
 func TestAppConnectsToConfiguredMongoDB(t *testing.T) {
@@ -230,7 +257,7 @@ func TestAppBindsConnectionLifecycleAndRedactsErrors(t *testing.T) {
 func TestAppBindsSafeConnectionMethods(t *testing.T) {
 	t.Parallel()
 
-	raw, err := bson.Marshal(bson.D{{Key: "title", Value: "Arrival"}})
+	raw, err := bson.Marshal(bson.D{{Key: "_id", Value: "movie-1"}, {Key: "title", Value: "Arrival"}})
 	if err != nil {
 		t.Fatalf("marshal document: %v", err)
 	}
@@ -302,12 +329,24 @@ func TestAppBindsSafeConnectionMethods(t *testing.T) {
 	if page.Count != 1 || page.Limit != 25 {
 		t.Fatalf("unexpected document page: %#v", page)
 	}
+	full, err := app.GetDocument(document.GetInput{
+		ConnectionID: saved.ID, Database: "sample_mflix", Collection: "movies", Identity: page.Documents[0].Identity,
+	})
+	if err != nil || !strings.Contains(full.Document, `"title":"Arrival"`) {
+		t.Fatalf("get document: %#v, %v", full, err)
+	}
+	inserted, err := app.InsertDocument(document.InsertInput{
+		ConnectionID: saved.ID, Database: "sample_mflix", Collection: "movies", Document: `{"title":"New"}`,
+	})
+	if err != nil || !strings.Contains(inserted.Identity, "inserted") {
+		t.Fatalf("insert document: %#v, %v", inserted, err)
+	}
 
-	updated, err := app.UpdateDocument(document.UpdateInput{
+	updated, err := app.ReplaceDocument(document.ReplaceInput{
 		ConnectionID: saved.ID,
 		Database:     "sample_mflix",
 		Collection:   "movies",
-		Filter:       `{ "_id": "movie-1" }`,
+		Identity:     `{ "_id": "movie-1" }`,
 		Replacement:  `{ "_id": "movie-1", "title": "Arrival" }`,
 	})
 	if err != nil {
@@ -315,6 +354,12 @@ func TestAppBindsSafeConnectionMethods(t *testing.T) {
 	}
 	if updated.MatchedCount != 1 || updated.ModifiedCount != 1 {
 		t.Fatalf("unexpected update result: %#v", updated)
+	}
+	deleted, err := app.DeleteDocument(document.DeleteInput{
+		ConnectionID: saved.ID, Database: "sample_mflix", Collection: "movies", Identity: `{ "_id": "movie-1" }`,
+	})
+	if err != nil || deleted.DeletedCount != 1 {
+		t.Fatalf("delete document: %#v, %v", deleted, err)
 	}
 
 	if err := app.Disconnect(saved.ID); err != nil {
