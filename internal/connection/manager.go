@@ -62,6 +62,7 @@ type Manager struct {
 	Timeout time.Duration
 
 	mu         sync.RWMutex
+	profileMu  sync.Mutex
 	repository Repository
 	vault      vault.Store
 	connector  Connector
@@ -109,6 +110,9 @@ func (manager *Manager) SaveConnection(ctx context.Context, input SaveConnection
 		return SavedConnection{}, err
 	}
 
+	manager.profileMu.Lock()
+	defer manager.profileMu.Unlock()
+
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	id := strings.TrimSpace(input.ID)
 	if id == "" {
@@ -133,13 +137,30 @@ func (manager *Manager) SaveConnection(ctx context.Context, input SaveConnection
 		UpdatedAt:   now,
 	}
 
+	var previousSecret string
+	previousSecretExists := false
+	if !isNew {
+		previousSecret, err = manager.vault.Get(ctx, secretKey(id))
+		if err == nil {
+			previousSecretExists = true
+		} else if !errors.Is(err, vault.ErrSecretNotFound) {
+			return SavedConnection{}, err
+		}
+	}
+
 	if err := manager.vault.Set(ctx, secretKey(id), resolvedURI); err != nil {
 		return SavedConnection{}, err
 	}
 
 	if err := manager.repository.Save(ctx, saved); err != nil {
-		if isNew {
-			_ = manager.vault.Delete(ctx, secretKey(id))
+		var rollbackErr error
+		if previousSecretExists {
+			rollbackErr = manager.vault.Set(ctx, secretKey(id), previousSecret)
+		} else {
+			rollbackErr = manager.vault.Delete(ctx, secretKey(id))
+		}
+		if rollbackErr != nil {
+			return SavedConnection{}, errors.Join(err, fmt.Errorf("restore connection secret: %w", rollbackErr))
 		}
 		return SavedConnection{}, err
 	}

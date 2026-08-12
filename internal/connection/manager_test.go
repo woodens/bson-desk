@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -360,6 +363,89 @@ func TestSaveConnectionRemovesNewSecretWhenRepositorySaveFails(t *testing.T) {
 	if _, err := secretStore.Get(context.Background(), secretKey("new-connection")); !errors.Is(err, vault.ErrSecretNotFound) {
 		t.Fatalf("new vault secret was not removed: %v", err)
 	}
+}
+
+func TestSaveConnectionRestoresExistingSecretWhenRepositorySaveFails(t *testing.T) {
+	t.Parallel()
+
+	const oldURI = "mongodb://localhost:27017"
+	repository := NewMemoryRepository()
+	if err := repository.Save(context.Background(), SavedConnection{
+		ID:          "existing",
+		Name:        "Before",
+		RedactedURI: oldURI,
+		CreatedAt:   "2026-01-02T03:04:05Z",
+		UpdatedAt:   "2026-01-02T03:04:05Z",
+	}); err != nil {
+		t.Fatalf("seed repository: %v", err)
+	}
+	secretStore := vault.NewMemory()
+	if err := secretStore.Set(context.Background(), secretKey("existing"), oldURI); err != nil {
+		t.Fatalf("seed secret: %v", err)
+	}
+
+	saveErr := errors.New("save metadata")
+	manager := NewManagerWithRepository(&saveFailingRepository{
+		Repository: repository,
+		err:        saveErr,
+	}, secretStore, nil)
+	_, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		ID:   "existing",
+		Name: "After",
+		URI:  "mongodb://localhost:27018",
+	})
+	if !errors.Is(err, saveErr) {
+		t.Fatalf("expected repository save error, got %v", err)
+	}
+	secret, err := secretStore.Get(context.Background(), secretKey("existing"))
+	if err != nil {
+		t.Fatalf("read restored secret: %v", err)
+	}
+	if secret != oldURI {
+		t.Fatalf("secret was not restored: got %q, want %q", secret, oldURI)
+	}
+}
+
+func TestSaveConnectionSerializesMetadataAndSecretWrites(t *testing.T) {
+	store := &serialCheckingStore{Store: vault.NewMemory()}
+	manager := NewManagerWithRepository(NewMemoryRepository(), store, nil)
+	start := make(chan struct{})
+	var waitGroup sync.WaitGroup
+
+	for index := 0; index < 8; index++ {
+		index := index
+		waitGroup.Add(1)
+		go func() {
+			defer waitGroup.Done()
+			<-start
+			_, _ = manager.SaveConnection(context.Background(), SaveConnectionInput{
+				ID:   fmt.Sprintf("connection-%d", index),
+				Name: fmt.Sprintf("Connection %d", index),
+				URI:  fmt.Sprintf("mongodb://localhost:%d", 27017+index),
+			})
+		}()
+	}
+	close(start)
+	waitGroup.Wait()
+
+	if store.concurrent.Load() {
+		t.Fatal("connection profile writes crossed the metadata and secret transaction boundary")
+	}
+}
+
+type serialCheckingStore struct {
+	vault.Store
+	active     atomic.Int32
+	concurrent atomic.Bool
+}
+
+func (store *serialCheckingStore) Set(ctx context.Context, key string, value string) error {
+	if store.active.Add(1) > 1 {
+		store.concurrent.Store(true)
+	}
+	defer store.active.Add(-1)
+	time.Sleep(5 * time.Millisecond)
+	return store.Store.Set(ctx, key, value)
 }
 
 type saveFailingRepository struct {
