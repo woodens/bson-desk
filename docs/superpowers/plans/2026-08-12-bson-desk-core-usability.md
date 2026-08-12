@@ -77,7 +77,15 @@ Run: `cd frontend && npm run test:unit`
 
 Expected: FAIL because the current monolithic shell lacks the required test IDs and still exposes deferred controls.
 
-- [ ] **Step 5: Commit the test harness**
+- [ ] **Step 5: Make the smoke test pass without preserving placeholders**
+
+Add `data-testid="explorer"` and `data-testid="document-workspace"` to the existing top-level regions. Remove the visible Import and Export buttons and their empty handlers; the later component extraction preserves these test IDs.
+
+Run: `cd frontend && npm run test:unit`
+
+Expected: PASS.
+
+- [ ] **Step 6: Commit the test harness**
 
 Run: `git add frontend && git commit -m "test: add frontend component harness"`
 
@@ -619,7 +627,7 @@ Use a `Map<string, CollectionSession>` keyed by connection/database/collection. 
 
 Run: `cd frontend && npm run test:unit`
 
-Expected: composable tests PASS; the App smoke test may remain RED until Task 11.
+Expected: composable tests and the existing App smoke test PASS.
 
 Run: `git add frontend/src/lib frontend/src/composables && git commit -m "feat: add typed collection workspace state"`
 
