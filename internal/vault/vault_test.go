@@ -12,24 +12,24 @@ func TestMemoryVaultStoresGetsAndDeletesSecret(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemory()
 
-	if err := store.Set(ctx, "connection:local:uri", "mongodb://user:secret@localhost:27017"); err != nil {
+	if err := store.Set(ctx, "connection:local:password", "secret"); err != nil {
 		t.Fatalf("set secret: %v", err)
 	}
 
-	secret, err := store.Get(ctx, "connection:local:uri")
+	secret, err := store.Get(ctx, "connection:local:password")
 	if err != nil {
 		t.Fatalf("get secret: %v", err)
 	}
 
-	if secret != "mongodb://user:secret@localhost:27017" {
+	if secret != "secret" {
 		t.Fatalf("unexpected secret %q", secret)
 	}
 
-	if err := store.Delete(ctx, "connection:local:uri"); err != nil {
+	if err := store.Delete(ctx, "connection:local:password"); err != nil {
 		t.Fatalf("delete secret: %v", err)
 	}
 
-	if _, err := store.Get(ctx, "connection:local:uri"); !errors.Is(err, ErrSecretNotFound) {
+	if _, err := store.Get(ctx, "connection:local:password"); !errors.Is(err, ErrSecretNotFound) {
 		t.Fatalf("expected ErrSecretNotFound after delete, got %v", err)
 	}
 }

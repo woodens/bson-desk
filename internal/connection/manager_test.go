@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -108,8 +109,11 @@ func TestSaveConnectionStoresMetadataWithoutPassword(t *testing.T) {
 		t.Fatalf("marshal metadata: %v", err)
 	}
 
-	if containsAny(string(payload), "user", "secret") {
-		t.Fatalf("metadata leaked credentials: %s", payload)
+	if containsAny(string(payload), "secret") {
+		t.Fatalf("metadata leaked password: %s", payload)
+	}
+	if saved.URI != "mongodb://localhost:27017/app" || saved.Username != "user" || !saved.HasPassword {
+		t.Fatalf("unexpected normalized metadata: %#v", saved)
 	}
 }
 
@@ -133,8 +137,8 @@ func TestSaveConnectionAppliesSeparateCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("save connection: %v", err)
 	}
-	if containsAny(saved.RedactedURI, "app user", "s@cret") {
-		t.Fatalf("redacted metadata leaked credentials: %q", saved.RedactedURI)
+	if containsAny(saved.URI, "app user", "s@cret") {
+		t.Fatalf("normalized URI leaked credentials: %q", saved.URI)
 	}
 	if err := manager.Connect(context.Background(), saved.ID); err != nil {
 		t.Fatalf("connect: %v", err)
@@ -150,6 +154,139 @@ func TestSaveConnectionAppliesSeparateCredentials(t *testing.T) {
 	}
 	if parsed.Query().Get("authSource") != "admin" || parsed.Query().Get("replicaSet") != "rs0" {
 		t.Fatalf("query options were not preserved: %q", connectedURI)
+	}
+}
+
+func TestSaveConnectionNormalizesEmbeddedCredentials(t *testing.T) {
+	t.Parallel()
+
+	secretStore := vault.NewMemory()
+	manager := NewManager(secretStore, nil)
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name: "Embedded",
+		URI:  "mongodb://uri-user:uri-secret@localhost:27017/app?authSource=admin&replicaSet=rs0",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	if saved.URI != "mongodb://localhost:27017/app?replicaSet=rs0" {
+		t.Fatalf("normalized URI = %q", saved.URI)
+	}
+	if saved.Username != "uri-user" || saved.AuthenticationDatabase != "admin" || !saved.HasPassword {
+		t.Fatalf("unexpected metadata: %#v", saved)
+	}
+	payload, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatalf("marshal metadata: %v", err)
+	}
+	if containsAny(string(payload), "uri-secret") {
+		t.Fatalf("metadata leaked password: %s", payload)
+	}
+	password, err := secretStore.Get(context.Background(), secretKey(saved.ID))
+	if err != nil || password != "uri-secret" {
+		t.Fatalf("stored password = %q, err = %v", password, err)
+	}
+}
+
+func TestSaveConnectionRejectsAmbiguousCredentialSources(t *testing.T) {
+	t.Parallel()
+
+	manager := NewManager(vault.NewMemory(), nil)
+	_, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name:     "Ambiguous",
+		URI:      "mongodb://uri-user:uri-secret@localhost:27017/app",
+		Username: "form-user",
+		Password: "form-secret",
+	})
+	if err == nil || !strings.Contains(err.Error(), "credentials") {
+		t.Fatalf("expected credential-source conflict, got %v", err)
+	}
+}
+
+func TestSaveConnectionRejectsConflictingAuthenticationDatabase(t *testing.T) {
+	t.Parallel()
+
+	manager := NewManager(vault.NewMemory(), nil)
+	_, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name:                   "Ambiguous auth source",
+		URI:                    "mongodb://localhost:27017/app?authSource=admin",
+		AuthenticationDatabase: "users",
+	})
+	if err == nil || !strings.Contains(err.Error(), "authentication database") {
+		t.Fatalf("expected auth-source conflict, got %v", err)
+	}
+}
+
+func TestEditConnectionKeepsPasswordWhenInputIsBlank(t *testing.T) {
+	t.Parallel()
+
+	secretStore := vault.NewMemory()
+	manager := NewManager(secretStore, nil)
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name: "Before", URI: "mongodb://localhost:27017", Username: "user", Password: "secret",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	updated, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		ID: saved.ID, Name: "After", URI: saved.URI, Username: saved.Username,
+	})
+	if err != nil {
+		t.Fatalf("edit connection: %v", err)
+	}
+	if !updated.HasPassword {
+		t.Fatalf("password state was lost: %#v", updated)
+	}
+	password, err := secretStore.Get(context.Background(), secretKey(saved.ID))
+	if err != nil || password != "secret" {
+		t.Fatalf("password = %q, err = %v", password, err)
+	}
+}
+
+func TestEditConnectionCanClearPassword(t *testing.T) {
+	t.Parallel()
+
+	secretStore := vault.NewMemory()
+	manager := NewManager(secretStore, nil)
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		Name: "Before", URI: "mongodb://localhost:27017", Username: "user", Password: "secret",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	updated, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		ID: saved.ID, Name: "After", URI: saved.URI, Username: saved.Username, ClearPassword: true,
+	})
+	if err != nil {
+		t.Fatalf("edit connection: %v", err)
+	}
+	if updated.HasPassword {
+		t.Fatalf("password still marked present: %#v", updated)
+	}
+	if _, err := secretStore.Get(context.Background(), secretKey(saved.ID)); !errors.Is(err, vault.ErrSecretNotFound) {
+		t.Fatalf("password was not deleted: %v", err)
+	}
+}
+
+func TestNewConnectionWithoutPasswordClearsStaleSecret(t *testing.T) {
+	t.Parallel()
+
+	secretStore := vault.NewMemory()
+	if err := secretStore.Set(context.Background(), secretKey("reused-id"), "stale-secret"); err != nil {
+		t.Fatalf("seed stale secret: %v", err)
+	}
+	manager := NewManager(secretStore, nil)
+	saved, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+		ID: "reused-id", Name: "Reused", URI: "mongodb://localhost:27017",
+	})
+	if err != nil {
+		t.Fatalf("save connection: %v", err)
+	}
+	if saved.HasPassword {
+		t.Fatalf("stale password was adopted: %#v", saved)
+	}
+	if _, err := secretStore.Get(context.Background(), secretKey(saved.ID)); !errors.Is(err, vault.ErrSecretNotFound) {
+		t.Fatalf("stale password was not removed: %v", err)
 	}
 }
 
@@ -318,11 +455,11 @@ func TestSaveConnectionPreservesCreatedAt(t *testing.T) {
 
 	repository := NewMemoryRepository()
 	if err := repository.Save(context.Background(), SavedConnection{
-		ID:          "existing",
-		Name:        "Before",
-		RedactedURI: "mongodb://localhost:27017",
-		CreatedAt:   "2026-01-02T03:04:05Z",
-		UpdatedAt:   "2026-01-02T03:04:05Z",
+		ID:        "existing",
+		Name:      "Before",
+		URI:       "mongodb://localhost:27017",
+		CreatedAt: "2026-01-02T03:04:05Z",
+		UpdatedAt: "2026-01-02T03:04:05Z",
 	}); err != nil {
 		t.Fatalf("seed repository: %v", err)
 	}
@@ -353,9 +490,11 @@ func TestSaveConnectionRemovesNewSecretWhenRepositorySaveFails(t *testing.T) {
 	manager := NewManagerWithRepository(repository, secretStore, nil)
 
 	_, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
-		ID:   "new-connection",
-		Name: "Local",
-		URI:  "mongodb://localhost:27017",
+		ID:       "new-connection",
+		Name:     "Local",
+		URI:      "mongodb://localhost:27017",
+		Username: "user",
+		Password: "secret",
 	})
 	if !errors.Is(err, saveErr) {
 		t.Fatalf("expected repository save error, got %v", err)
@@ -368,19 +507,21 @@ func TestSaveConnectionRemovesNewSecretWhenRepositorySaveFails(t *testing.T) {
 func TestSaveConnectionRestoresExistingSecretWhenRepositorySaveFails(t *testing.T) {
 	t.Parallel()
 
-	const oldURI = "mongodb://localhost:27017"
+	const oldPassword = "old-secret"
 	repository := NewMemoryRepository()
 	if err := repository.Save(context.Background(), SavedConnection{
 		ID:          "existing",
 		Name:        "Before",
-		RedactedURI: oldURI,
+		URI:         "mongodb://localhost:27017",
+		Username:    "user",
+		HasPassword: true,
 		CreatedAt:   "2026-01-02T03:04:05Z",
 		UpdatedAt:   "2026-01-02T03:04:05Z",
 	}); err != nil {
 		t.Fatalf("seed repository: %v", err)
 	}
 	secretStore := vault.NewMemory()
-	if err := secretStore.Set(context.Background(), secretKey("existing"), oldURI); err != nil {
+	if err := secretStore.Set(context.Background(), secretKey("existing"), oldPassword); err != nil {
 		t.Fatalf("seed secret: %v", err)
 	}
 
@@ -390,9 +531,11 @@ func TestSaveConnectionRestoresExistingSecretWhenRepositorySaveFails(t *testing.
 		err:        saveErr,
 	}, secretStore, nil)
 	_, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
-		ID:   "existing",
-		Name: "After",
-		URI:  "mongodb://localhost:27018",
+		ID:       "existing",
+		Name:     "After",
+		URI:      "mongodb://localhost:27018",
+		Username: "user",
+		Password: "new-secret",
 	})
 	if !errors.Is(err, saveErr) {
 		t.Fatalf("expected repository save error, got %v", err)
@@ -401,8 +544,8 @@ func TestSaveConnectionRestoresExistingSecretWhenRepositorySaveFails(t *testing.
 	if err != nil {
 		t.Fatalf("read restored secret: %v", err)
 	}
-	if secret != oldURI {
-		t.Fatalf("secret was not restored: got %q, want %q", secret, oldURI)
+	if secret != oldPassword {
+		t.Fatalf("secret was not restored: got %q, want %q", secret, oldPassword)
 	}
 }
 
@@ -419,9 +562,11 @@ func TestSaveConnectionSerializesMetadataAndSecretWrites(t *testing.T) {
 			defer waitGroup.Done()
 			<-start
 			_, _ = manager.SaveConnection(context.Background(), SaveConnectionInput{
-				ID:   fmt.Sprintf("connection-%d", index),
-				Name: fmt.Sprintf("Connection %d", index),
-				URI:  fmt.Sprintf("mongodb://localhost:%d", 27017+index),
+				ID:       fmt.Sprintf("connection-%d", index),
+				Name:     fmt.Sprintf("Connection %d", index),
+				URI:      fmt.Sprintf("mongodb://localhost:%d", 27017+index),
+				Username: "user",
+				Password: fmt.Sprintf("secret-%d", index),
 			})
 		}()
 	}

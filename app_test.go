@@ -145,8 +145,8 @@ func TestAppBindsSafeConnectionMethods(t *testing.T) {
 		t.Fatalf("save connection: %v", err)
 	}
 
-	if saved.RedactedURI != "mongodb://<credentials>@localhost:27017/app" {
-		t.Fatalf("unexpected redacted URI %q", saved.RedactedURI)
+	if saved.URI != "mongodb://localhost:27017/app" || saved.Username != "user" || !saved.HasPassword {
+		t.Fatalf("unexpected normalized connection %#v", saved)
 	}
 
 	listed := app.ListConnections()

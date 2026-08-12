@@ -40,6 +40,7 @@ type SaveConnectionInput struct {
 	Username               string `json:"username,omitempty"`
 	Password               string `json:"password,omitempty"`
 	AuthenticationDatabase string `json:"authenticationDatabase,omitempty"`
+	ClearPassword          bool   `json:"clearPassword,omitempty"`
 }
 
 type FindOptions struct {
@@ -51,11 +52,14 @@ type FindOptions struct {
 }
 
 type SavedConnection struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	RedactedURI string `json:"redactedUri"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
+	ID                     string `json:"id"`
+	Name                   string `json:"name"`
+	URI                    string `json:"uri"`
+	Username               string `json:"username,omitempty"`
+	AuthenticationDatabase string `json:"authenticationDatabase,omitempty"`
+	HasPassword            bool   `json:"hasPassword"`
+	CreatedAt              string `json:"createdAt"`
+	UpdatedAt              string `json:"updatedAt"`
 }
 
 type Manager struct {
@@ -101,11 +105,7 @@ func (manager *Manager) SaveConnection(ctx context.Context, input SaveConnection
 		return SavedConnection{}, errors.New("connection uri is required")
 	}
 
-	resolvedURI, err := connectionURI(input)
-	if err != nil {
-		return SavedConnection{}, err
-	}
-	redactedURI, err := RedactConnectionURI(resolvedURI)
+	normalized, err := normalizeConnectionInput(input)
 	if err != nil {
 		return SavedConnection{}, err
 	}
@@ -129,38 +129,55 @@ func (manager *Manager) SaveConnection(ctx context.Context, input SaveConnection
 		createdAt = now
 	}
 
-	saved := SavedConnection{
-		ID:          id,
-		Name:        strings.TrimSpace(input.Name),
-		RedactedURI: redactedURI,
-		CreatedAt:   createdAt,
-		UpdatedAt:   now,
+	previousPassword, previousPasswordExists, err := manager.readPassword(ctx, id)
+	if err != nil {
+		return SavedConnection{}, err
+	}
+	desiredPassword := previousPassword
+	desiredPasswordExists := previousPasswordExists
+	secretChanged := false
+	if normalized.Password != "" {
+		desiredPassword = normalized.Password
+		desiredPasswordExists = true
+		secretChanged = true
+	} else if input.ClearPassword {
+		desiredPassword = ""
+		desiredPasswordExists = false
+		secretChanged = previousPasswordExists
+	} else if isNew {
+		desiredPassword = ""
+		desiredPasswordExists = false
+		secretChanged = previousPasswordExists
 	}
 
-	var previousSecret string
-	previousSecretExists := false
-	if !isNew {
-		previousSecret, err = manager.vault.Get(ctx, secretKey(id))
-		if err == nil {
-			previousSecretExists = true
-		} else if !errors.Is(err, vault.ErrSecretNotFound) {
+	saved := SavedConnection{
+		ID:                     id,
+		Name:                   strings.TrimSpace(input.Name),
+		URI:                    normalized.URI,
+		Username:               normalized.Username,
+		AuthenticationDatabase: normalized.AuthenticationDatabase,
+		HasPassword:            desiredPasswordExists,
+		CreatedAt:              createdAt,
+		UpdatedAt:              now,
+	}
+
+	if secretChanged {
+		if desiredPasswordExists {
+			err = manager.vault.Set(ctx, secretKey(id), desiredPassword)
+		} else {
+			err = manager.vault.Delete(ctx, secretKey(id))
+		}
+		if err != nil {
 			return SavedConnection{}, err
 		}
 	}
 
-	if err := manager.vault.Set(ctx, secretKey(id), resolvedURI); err != nil {
-		return SavedConnection{}, err
-	}
-
 	if err := manager.repository.Save(ctx, saved); err != nil {
-		var rollbackErr error
-		if previousSecretExists {
-			rollbackErr = manager.vault.Set(ctx, secretKey(id), previousSecret)
-		} else {
-			rollbackErr = manager.vault.Delete(ctx, secretKey(id))
-		}
-		if rollbackErr != nil {
-			return SavedConnection{}, errors.Join(err, fmt.Errorf("restore connection secret: %w", rollbackErr))
+		if secretChanged {
+			rollbackErr := manager.restorePassword(ctx, id, previousPassword, previousPasswordExists)
+			if rollbackErr != nil {
+				return SavedConnection{}, errors.Join(err, fmt.Errorf("restore connection password: %w", rollbackErr))
+			}
 		}
 		return SavedConnection{}, err
 	}
@@ -177,11 +194,19 @@ func (manager *Manager) ListConnections() []SavedConnection {
 }
 
 func (manager *Manager) Connect(ctx context.Context, id string) error {
-	if _, err := manager.connection(id); err != nil {
+	saved, err := manager.connection(id)
+	if err != nil {
 		return err
 	}
 
-	uri, err := manager.vault.Get(ctx, secretKey(id))
+	password := ""
+	if saved.HasPassword {
+		password, err = manager.vault.Get(ctx, secretKey(id))
+		if err != nil {
+			return err
+		}
+	}
+	uri, err := resolvedConnectionURI(saved, password)
 	if err != nil {
 		return err
 	}
@@ -314,30 +339,79 @@ func (manager *Manager) ReplaceDocument(
 	return client.ReplaceDocument(timeoutCtx, database, collection, filter, replacement)
 }
 
-func connectionURI(input SaveConnectionInput) (string, error) {
+type normalizedConnection struct {
+	URI                    string
+	Username               string
+	Password               string
+	AuthenticationDatabase string
+}
+
+func normalizeConnectionInput(input SaveConnectionInput) (normalizedConnection, error) {
 	parsed, err := url.Parse(strings.TrimSpace(input.URI))
 	if err != nil {
-		return "", fmt.Errorf("parse connection uri: %w", err)
+		return normalizedConnection{}, fmt.Errorf("parse connection uri: %w", err)
+	}
+	if parsed.Scheme != "mongodb" && parsed.Scheme != "mongodb+srv" {
+		return normalizedConnection{}, fmt.Errorf("unsupported connection scheme %q", parsed.Scheme)
+	}
+
+	username := strings.TrimSpace(input.Username)
+	password := input.Password
+	if parsed.User != nil {
+		if username != "" || password != "" {
+			return normalizedConnection{}, errors.New("connection URI credentials cannot be combined with username or password fields")
+		}
+		username = parsed.User.Username()
+		password, _ = parsed.User.Password()
+		parsed.User = nil
+	}
+	if username == "" && password != "" {
+		return normalizedConnection{}, errors.New("username is required when password is provided")
+	}
+	if input.ClearPassword && password != "" {
+		return normalizedConnection{}, errors.New("password cannot be provided when clear password is selected")
+	}
+
+	authenticationDatabase := strings.TrimSpace(input.AuthenticationDatabase)
+	query := parsed.Query()
+	uriAuthenticationDatabase := strings.TrimSpace(query.Get("authSource"))
+	if authenticationDatabase != "" && uriAuthenticationDatabase != "" && authenticationDatabase != uriAuthenticationDatabase {
+		return normalizedConnection{}, errors.New("authentication database conflicts with authSource in connection URI")
+	}
+	if authenticationDatabase == "" {
+		authenticationDatabase = uriAuthenticationDatabase
+	}
+	query.Del("authSource")
+	parsed.RawQuery = query.Encode()
+
+	return normalizedConnection{
+		URI:                    parsed.String(),
+		Username:               username,
+		Password:               password,
+		AuthenticationDatabase: authenticationDatabase,
+	}, nil
+}
+
+func resolvedConnectionURI(saved SavedConnection, password string) (string, error) {
+	parsed, err := url.Parse(saved.URI)
+	if err != nil {
+		return "", fmt.Errorf("parse saved connection uri: %w", err)
 	}
 	if parsed.Scheme != "mongodb" && parsed.Scheme != "mongodb+srv" {
 		return "", fmt.Errorf("unsupported connection scheme %q", parsed.Scheme)
 	}
-
-	username := strings.TrimSpace(input.Username)
-	if username == "" && input.Password != "" {
-		return "", errors.New("username is required when password is provided")
+	if saved.Username != "" {
+		if saved.HasPassword {
+			parsed.User = url.UserPassword(saved.Username, password)
+		} else {
+			parsed.User = url.User(saved.Username)
+		}
 	}
-	if username != "" {
-		parsed.User = url.UserPassword(username, input.Password)
-	}
-
-	authenticationDatabase := strings.TrimSpace(input.AuthenticationDatabase)
-	if authenticationDatabase != "" {
+	if saved.AuthenticationDatabase != "" {
 		query := parsed.Query()
-		query.Set("authSource", authenticationDatabase)
+		query.Set("authSource", saved.AuthenticationDatabase)
 		parsed.RawQuery = query.Encode()
 	}
-
 	return parsed.String(), nil
 }
 
@@ -384,6 +458,24 @@ func (manager *Manager) timeoutContext(ctx context.Context) (context.Context, co
 	return context.WithTimeout(ctx, timeout)
 }
 
+func (manager *Manager) readPassword(ctx context.Context, id string) (string, bool, error) {
+	password, err := manager.vault.Get(ctx, secretKey(id))
+	if errors.Is(err, vault.ErrSecretNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return password, true, nil
+}
+
+func (manager *Manager) restorePassword(ctx context.Context, id string, password string, exists bool) error {
+	if exists {
+		return manager.vault.Set(ctx, secretKey(id), password)
+	}
+	return manager.vault.Delete(ctx, secretKey(id))
+}
+
 func secretKey(id string) string {
-	return "connection:" + id + ":uri"
+	return "connection:" + id + ":password"
 }
