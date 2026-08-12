@@ -29,6 +29,11 @@ type fakeClient struct {
 	replacement   any
 	matched       int64
 	modified      int64
+	indexes       []IndexInfo
+}
+
+func (client *fakeClient) ListIndexes(context.Context, string, string) ([]IndexInfo, error) {
+	return client.indexes, nil
 }
 
 func (client *fakeClient) CountDocuments(context.Context, string, string, any) (int64, error) {

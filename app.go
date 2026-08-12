@@ -6,9 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
+	"sync"
+	"time"
 
 	"bson-desk/internal/connection"
 	"bson-desk/internal/document"
+	"bson-desk/internal/history"
 	"bson-desk/internal/vault"
 )
 
@@ -17,6 +21,9 @@ type App struct {
 	ctx         context.Context
 	connections *connection.Manager
 	documents   *document.Service
+	history     history.Repository
+	historyMu   sync.RWMutex
+	historyErr  error
 	startupErr  error
 }
 
@@ -34,7 +41,11 @@ func newAppWithStorage(configDirectory string, secretStore vault.Store) *App {
 	if err != nil {
 		return newAppWithStartupError(err)
 	}
-	return NewAppWithManager(connection.NewManagerWithRepository(repository, secretStore, nil))
+	historyRepository, err := history.NewFileRepository(filepath.Join(configDirectory, "query-history.json"))
+	if err != nil {
+		return newAppWithStartupError(err)
+	}
+	return NewAppWithServices(connection.NewManagerWithRepository(repository, secretStore, nil), historyRepository)
 }
 
 func newAppWithStartupError(err error) *App {
@@ -44,13 +55,21 @@ func newAppWithStartupError(err error) *App {
 }
 
 func NewAppWithManager(manager *connection.Manager) *App {
+	return NewAppWithServices(manager, history.NewMemoryRepository())
+}
+
+func NewAppWithServices(manager *connection.Manager, historyRepository history.Repository) *App {
 	if manager == nil {
 		manager = connection.NewManager(vault.NewMemory(), nil)
+	}
+	if historyRepository == nil {
+		historyRepository = history.NewMemoryRepository()
 	}
 
 	return &App{
 		connections: manager,
 		documents:   document.NewService(manager),
+		history:     historyRepository,
 	}
 }
 
@@ -147,8 +166,57 @@ func (a *App) FindDocuments(input document.FindInput) (document.Page, error) {
 	if err := a.readyError(); err != nil {
 		return document.Page{}, err
 	}
+	startedAt := time.Now()
 	page, err := a.documents.Find(a.operationContext(), input)
-	return page, redactAppError(err)
+	if err != nil {
+		return page, redactAppError(err)
+	}
+	entry := history.Entry{
+		ID:                   fmt.Sprintf("%d", time.Now().UTC().UnixNano()),
+		ConnectionID:         strings.TrimSpace(input.ConnectionID),
+		Database:             strings.TrimSpace(input.Database),
+		Collection:           strings.TrimSpace(input.Collection),
+		Filter:               input.Filter,
+		Sort:                 input.Sort,
+		Projection:           input.Projection,
+		Skip:                 page.Skip,
+		Limit:                page.Limit,
+		ExecutedAt:           time.Now().UTC().Format(time.RFC3339Nano),
+		DurationMilliseconds: time.Since(startedAt).Milliseconds(),
+		ResultCount:          page.Count,
+		Total:                page.Total,
+	}
+	if err := a.history.Append(a.operationContext(), entry); err != nil {
+		a.setHistoryError(fmt.Errorf("save query history: %w", err))
+		return page, nil
+	}
+	a.setHistoryError(nil)
+	return page, nil
+}
+
+func (a *App) ListQueryHistory() ([]history.Entry, error) {
+	if err := a.readyError(); err != nil {
+		return nil, err
+	}
+	entries, err := a.history.List(a.operationContext())
+	if err != nil {
+		return nil, redactAppError(err)
+	}
+	if warning := a.queryHistoryError(); warning != nil {
+		return nil, redactAppError(warning)
+	}
+	return entries, nil
+}
+
+func (a *App) ClearQueryHistory() error {
+	if err := a.readyError(); err != nil {
+		return err
+	}
+	err := a.history.Clear(a.operationContext())
+	if err == nil {
+		a.setHistoryError(nil)
+	}
+	return redactAppError(err)
 }
 
 func (a *App) GetDocument(input document.GetInput) (document.DocumentResult, error) {
@@ -181,6 +249,14 @@ func (a *App) DeleteDocument(input document.DeleteInput) (document.DeleteResult,
 	}
 	result, err := a.documents.Delete(a.operationContext(), input)
 	return result, redactAppError(err)
+}
+
+func (a *App) ListIndexes(input document.IndexInput) ([]connection.IndexInfo, error) {
+	if err := a.readyError(); err != nil {
+		return nil, err
+	}
+	indexes, err := a.documents.ListIndexes(a.operationContext(), input)
+	return indexes, redactAppError(err)
 }
 
 func (a *App) UpdateDocument(input document.UpdateInput) (document.UpdateResult, error) {
@@ -227,4 +303,16 @@ func redactAppError(err error) error {
 		return err
 	}
 	return &appError{message: message, cause: err}
+}
+
+func (a *App) setHistoryError(err error) {
+	a.historyMu.Lock()
+	defer a.historyMu.Unlock()
+	a.historyErr = err
+}
+
+func (a *App) queryHistoryError() error {
+	a.historyMu.RLock()
+	defer a.historyMu.RUnlock()
+	return a.historyErr
 }

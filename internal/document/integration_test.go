@@ -46,6 +46,19 @@ func TestMongoIntegrationPagedSafeCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed documents: %v", err)
 	}
+	_, err = seedClient.Database(database).Collection(collection).Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys:    bson.D{{Key: "rank", Value: 1}, {Key: "when", Value: -1}},
+			Options: options.Index().SetName("rank_when").SetSparse(true).SetUnique(true),
+		},
+		{
+			Keys:    bson.D{{Key: "when", Value: 1}},
+			Options: options.Index().SetName("when_ttl").SetSparse(true).SetExpireAfterSeconds(3600),
+		},
+	})
+	if err != nil {
+		t.Fatalf("create integration index: %v", err)
+	}
 
 	manager := connection.NewManager(vault.NewMemory(), nil)
 	saved, err := manager.SaveConnection(ctx, connection.SaveConnectionInput{Name: "integration", URI: uri})
@@ -57,6 +70,23 @@ func TestMongoIntegrationPagedSafeCRUD(t *testing.T) {
 	}
 	defer manager.Disconnect(context.Background(), saved.ID)
 	service := NewService(manager)
+	indexes, err := service.ListIndexes(ctx, IndexInput{ConnectionID: saved.ID, Database: database, Collection: collection})
+	if err != nil {
+		t.Fatalf("list indexes: %v", err)
+	}
+	foundCompound := false
+	foundTTL := false
+	for _, index := range indexes {
+		if index.Name == "rank_when" {
+			foundCompound = index.Keys == `{"rank":1,"when":-1}` && index.Sparse && index.Unique
+		}
+		if index.Name == "when_ttl" {
+			foundTTL = index.Keys == `{"when":1}` && index.Sparse && index.ExpireAfterSeconds != nil && *index.ExpireAfterSeconds == 3600
+		}
+	}
+	if !foundCompound || !foundTTL {
+		t.Fatalf("real index metadata not returned: %#v", indexes)
+	}
 
 	page, err := service.Find(ctx, FindInput{
 		ConnectionID: saved.ID, Database: database, Collection: collection,

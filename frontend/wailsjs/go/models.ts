@@ -1,5 +1,25 @@
 export namespace connection {
 
+	export class IndexInfo {
+	    name: string;
+	    keys: string;
+	    unique: boolean;
+	    sparse: boolean;
+	    expireAfterSeconds?: number;
+
+	    static createFrom(source: any = {}) {
+	        return new IndexInfo(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.keys = source["keys"];
+	        this.unique = source["unique"];
+	        this.sparse = source["sparse"];
+	        this.expireAfterSeconds = source["expireAfterSeconds"];
+	    }
+	}
 	export class SaveConnectionInput {
 	    id?: string;
 	    name: string;
@@ -157,6 +177,22 @@ export namespace document {
 	        this.identity = source["identity"];
 	    }
 	}
+	export class IndexInput {
+	    connectionId: string;
+	    database: string;
+	    collection: string;
+
+	    static createFrom(source: any = {}) {
+	        return new IndexInput(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionId = source["connectionId"];
+	        this.database = source["database"];
+	        this.collection = source["collection"];
+	    }
+	}
 	export class InsertInput {
 	    connectionId: string;
 	    database: string;
@@ -277,6 +313,47 @@ export namespace document {
 	        this.collection = source["collection"];
 	        this.filter = source["filter"];
 	        this.replacement = source["replacement"];
+	    }
+	}
+
+}
+
+export namespace history {
+
+	export class Entry {
+	    id: string;
+	    connectionId: string;
+	    database: string;
+	    collection: string;
+	    filter: string;
+	    sort: string;
+	    projection: string;
+	    skip: number;
+	    limit: number;
+	    executedAt: string;
+	    durationMilliseconds: number;
+	    resultCount: number;
+	    total: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Entry(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.connectionId = source["connectionId"];
+	        this.database = source["database"];
+	        this.collection = source["collection"];
+	        this.filter = source["filter"];
+	        this.sort = source["sort"];
+	        this.projection = source["projection"];
+	        this.skip = source["skip"];
+	        this.limit = source["limit"];
+	        this.executedAt = source["executedAt"];
+	        this.durationMilliseconds = source["durationMilliseconds"];
+	        this.resultCount = source["resultCount"];
+	        this.total = source["total"];
 	    }
 	}
 

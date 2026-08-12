@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"bson-desk/internal/connection"
 	"bson-desk/internal/document"
+	"bson-desk/internal/history"
 	"bson-desk/internal/vault"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -22,6 +24,11 @@ type appFakeClient struct {
 	disconnects int
 	insertedID  any
 	deleted     int64
+	indexes     []connection.IndexInfo
+}
+
+func (client *appFakeClient) ListIndexes(context.Context, string, string) ([]connection.IndexInfo, error) {
+	return client.indexes, nil
 }
 
 func (client *appFakeClient) CountDocuments(context.Context, string, string, any) (int64, error) {
@@ -365,4 +372,91 @@ func TestAppBindsSafeConnectionMethods(t *testing.T) {
 	if err := app.Disconnect(saved.ID); err != nil {
 		t.Fatalf("disconnect: %v", err)
 	}
+}
+
+func TestAppRecordsOnlySuccessfulQueries(t *testing.T) {
+	t.Parallel()
+
+	raw, err := bson.Marshal(bson.D{{Key: "_id", Value: "item-1"}, {Key: "name", Value: "Item"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &appFakeClient{documents: []bson.Raw{raw}}
+	manager := connection.NewManager(vault.NewMemory(), func(context.Context, string) (connection.Client, error) { return client, nil })
+	historyRepository := history.NewMemoryRepository()
+	app := NewAppWithServices(manager, historyRepository)
+	saved, err := app.SaveConnection(connection.SaveConnectionInput{Name: "Local", URI: "mongodb://localhost:27017"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Connect(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	input := document.FindInput{ConnectionID: saved.ID, Database: "db", Collection: "items", Filter: `{}`, Limit: 25}
+	page, err := app.FindDocuments(input)
+	if err != nil || page.Count != 1 {
+		t.Fatalf("page=%#v err=%v", page, err)
+	}
+	entries, err := app.ListQueryHistory()
+	if err != nil || len(entries) != 1 || entries[0].Filter != `{}` || entries[0].ResultCount != 1 {
+		t.Fatalf("entries=%#v err=%v", entries, err)
+	}
+	input.Filter = `{"name":`
+	if _, err := app.FindDocuments(input); err == nil {
+		t.Fatal("expected invalid query error")
+	}
+	entries, _ = historyRepository.List(context.Background())
+	if len(entries) != 1 {
+		t.Fatalf("failed query was recorded: %#v", entries)
+	}
+	if err := app.ClearQueryHistory(); err != nil {
+		t.Fatalf("clear query history: %v", err)
+	}
+	entries, _ = app.ListQueryHistory()
+	if len(entries) != 0 {
+		t.Fatalf("history was not cleared: %#v", entries)
+	}
+}
+
+func TestHistoryWriteFailureDoesNotHideSuccessfulQuery(t *testing.T) {
+	t.Parallel()
+
+	raw, _ := bson.Marshal(bson.D{{Key: "_id", Value: "item-1"}})
+	client := &appFakeClient{documents: []bson.Raw{raw}}
+	manager := connection.NewManager(vault.NewMemory(), func(context.Context, string) (connection.Client, error) { return client, nil })
+	writeErr := errors.New("disk full")
+	app := NewAppWithServices(manager, &appendFailingHistory{Repository: history.NewMemoryRepository(), err: writeErr})
+	saved, _ := app.SaveConnection(connection.SaveConnectionInput{Name: "Local", URI: "mongodb://localhost:27017"})
+	_ = app.Connect(saved.ID)
+	page, err := app.FindDocuments(document.FindInput{ConnectionID: saved.ID, Database: "db", Collection: "items", Filter: `{}`})
+	if err != nil || page.Count != 1 {
+		t.Fatalf("successful query was hidden: page=%#v err=%v", page, err)
+	}
+	if _, err := app.ListQueryHistory(); !errors.Is(err, writeErr) {
+		t.Fatalf("history warning was not exposed: %v", err)
+	}
+}
+
+func TestAppListsReadOnlyIndexes(t *testing.T) {
+	t.Parallel()
+
+	ttl := int64(60)
+	client := &appFakeClient{indexes: []connection.IndexInfo{{Name: "expires", Keys: `{"expiresAt":1}`, ExpireAfterSeconds: &ttl}}}
+	manager := connection.NewManager(vault.NewMemory(), func(context.Context, string) (connection.Client, error) { return client, nil })
+	app := NewAppWithManager(manager)
+	saved, _ := app.SaveConnection(connection.SaveConnectionInput{Name: "Local", URI: "mongodb://localhost:27017"})
+	_ = app.Connect(saved.ID)
+	indexes, err := app.ListIndexes(document.IndexInput{ConnectionID: saved.ID, Database: "db", Collection: "items"})
+	if err != nil || len(indexes) != 1 || indexes[0].Name != "expires" {
+		t.Fatalf("indexes=%#v err=%v", indexes, err)
+	}
+}
+
+type appendFailingHistory struct {
+	history.Repository
+	err error
+}
+
+func (repository *appendFailingHistory) Append(context.Context, history.Entry) error {
+	return repository.err
 }

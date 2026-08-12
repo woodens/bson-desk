@@ -34,6 +34,7 @@ type Client interface {
 	InsertDocument(ctx context.Context, database string, collection string, document any) (any, error)
 	ReplaceDocument(ctx context.Context, database string, collection string, filter any, replacement any) (int64, int64, error)
 	DeleteDocument(ctx context.Context, database string, collection string, filter any) (int64, error)
+	ListIndexes(ctx context.Context, database string, collection string) ([]IndexInfo, error)
 }
 
 type Connector func(ctx context.Context, uri string) (Client, error)
@@ -54,6 +55,14 @@ type FindOptions struct {
 	Projection any
 	Skip       int64
 	Limit      int64
+}
+
+type IndexInfo struct {
+	Name               string `json:"name"`
+	Keys               string `json:"keys"`
+	Unique             bool   `json:"unique"`
+	Sparse             bool   `json:"sparse"`
+	ExpireAfterSeconds *int64 `json:"expireAfterSeconds,omitempty"`
 }
 
 type SavedConnection struct {
@@ -507,6 +516,16 @@ func (manager *Manager) DeleteDocument(ctx context.Context, id string, database 
 	timeoutCtx, cancel := manager.timeoutContext(ctx)
 	defer cancel()
 	return client.DeleteDocument(timeoutCtx, database, collection, filter)
+}
+
+func (manager *Manager) ListIndexes(ctx context.Context, id string, database string, collection string) ([]IndexInfo, error) {
+	client, err := manager.documentClient(id, database, collection)
+	if err != nil {
+		return nil, err
+	}
+	timeoutCtx, cancel := manager.timeoutContext(ctx)
+	defer cancel()
+	return client.ListIndexes(timeoutCtx, database, collection)
 }
 
 type normalizedConnection struct {

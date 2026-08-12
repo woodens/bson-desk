@@ -26,6 +26,11 @@ type fakeRawReader struct {
 	insertCalls   int
 	deleteFilter  any
 	deleted       int64
+	indexes       []connection.IndexInfo
+}
+
+func (reader *fakeRawReader) ListIndexes(context.Context, string, string, string) ([]connection.IndexInfo, error) {
+	return reader.indexes, nil
 }
 
 func (reader *fakeRawReader) FindDocuments(
@@ -371,6 +376,21 @@ func TestDeleteReturnsStaleWhenNothingDeleted(t *testing.T) {
 	})
 	if !errors.Is(err, ErrDocumentStale) {
 		t.Fatalf("expected stale error, got %v", err)
+	}
+}
+
+func TestListIndexesPreservesOrderedKeysAndOptions(t *testing.T) {
+	t.Parallel()
+
+	ttl := int64(3600)
+	reader := &fakeRawReader{indexes: []connection.IndexInfo{{
+		Name: "tenant_created", Keys: `{"tenant":1,"createdAt":-1}`, Unique: true, Sparse: true, ExpireAfterSeconds: &ttl,
+	}}}
+	indexes, err := NewService(reader).ListIndexes(context.Background(), IndexInput{
+		ConnectionID: "local", Database: "db", Collection: "items",
+	})
+	if err != nil || len(indexes) != 1 || indexes[0].Keys != `{"tenant":1,"createdAt":-1}` || !indexes[0].Unique || !indexes[0].Sparse || indexes[0].ExpireAfterSeconds == nil || *indexes[0].ExpireAfterSeconds != 3600 {
+		t.Fatalf("indexes=%#v err=%v", indexes, err)
 	}
 }
 

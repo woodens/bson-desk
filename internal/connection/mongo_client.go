@@ -124,3 +124,30 @@ func (client *MongoClient) DeleteDocument(ctx context.Context, database string, 
 	}
 	return result.DeletedCount, nil
 }
+
+func (client *MongoClient) ListIndexes(ctx context.Context, database string, collection string) ([]IndexInfo, error) {
+	specifications, err := client.client.Database(database).Collection(collection).Indexes().ListSpecifications(ctx)
+	if err != nil {
+		return nil, err
+	}
+	indexes := make([]IndexInfo, 0, len(specifications))
+	for _, specification := range specifications {
+		keys, err := bson.MarshalExtJSON(specification.KeysDocument, false, false)
+		if err != nil {
+			return nil, fmt.Errorf("encode index keys: %w", err)
+		}
+		index := IndexInfo{Name: specification.Name, Keys: string(keys)}
+		if specification.Unique != nil {
+			index.Unique = *specification.Unique
+		}
+		if specification.Sparse != nil {
+			index.Sparse = *specification.Sparse
+		}
+		if specification.ExpireAfterSeconds != nil {
+			ttl := int64(*specification.ExpireAfterSeconds)
+			index.ExpireAfterSeconds = &ttl
+		}
+		indexes = append(indexes, index)
+	}
+	return indexes, nil
+}

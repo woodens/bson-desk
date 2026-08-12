@@ -25,6 +25,7 @@ type RawReader interface {
 	InsertDocument(context.Context, string, string, string, any) (any, error)
 	ReplaceDocument(context.Context, string, string, string, any, any) (int64, int64, error)
 	DeleteDocument(context.Context, string, string, string, any) (int64, error)
+	ListIndexes(context.Context, string, string, string) ([]connection.IndexInfo, error)
 }
 
 type FindInput struct {
@@ -96,6 +97,12 @@ type DeleteInput struct {
 
 type DeleteResult struct {
 	DeletedCount int64 `json:"deletedCount"`
+}
+
+type IndexInput struct {
+	ConnectionID string `json:"connectionId"`
+	Database     string `json:"database"`
+	Collection   string `json:"collection"`
 }
 
 // UpdateInput remains as a compatibility binding while the frontend migrates
@@ -280,6 +287,14 @@ func (service *Service) Delete(ctx context.Context, input DeleteInput) (DeleteRe
 		return DeleteResult{}, ErrDocumentStale
 	}
 	return DeleteResult{DeletedCount: deleted}, nil
+}
+
+func (service *Service) ListIndexes(ctx context.Context, input IndexInput) ([]connection.IndexInfo, error) {
+	connectionID, database, collection, err := service.validateTarget(input.ConnectionID, input.Database, input.Collection)
+	if err != nil {
+		return nil, err
+	}
+	return service.reader.ListIndexes(ctx, connectionID, database, collection)
 }
 
 func (service *Service) Update(ctx context.Context, input UpdateInput) (UpdateResult, error) {
