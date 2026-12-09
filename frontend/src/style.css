@@ -481,6 +481,17 @@ code, pre, .mono-input { font-family: var(--mono); }
 .immutable-identity code, .delete-identity { display: block; overflow: auto; padding: 8px 9px; border: 1px solid var(--border); border-radius: var(--r-md); color: var(--accent-text); background: var(--bg-soft); font-size: var(--fs-sm); }
 .confirm-dialog > p { margin: 0; color: var(--text-2); line-height: 1.5; }
 .danger-symbol { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: var(--danger); background: var(--danger-soft); }
+.transfer-dialog { width: min(620px, calc(100vw - 44px)); }
+.transfer-dialog header { overflow-wrap: anywhere; }
+.transfer-dialog select, .transfer-dialog textarea { width: 100%; padding: 7px 9px; color: var(--text-1); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: var(--r-md); }
+.transfer-dialog textarea { resize: vertical; font-family: var(--mono); }
+.transfer-choose { justify-self: start; }
+.transfer-sample { min-width: 0; border: 1px solid var(--border); border-radius: var(--r-md); }
+.transfer-sample summary { padding: 8px 10px; cursor: pointer; overflow-wrap: anywhere; }
+.transfer-sample pre { max-height: 190px; margin: 0; padding: 8px 10px; overflow: auto; background: var(--bg-soft); }
+.transfer-progress { display: grid; gap: 4px; }
+.transfer-progress progress { width: 100%; accent-color: var(--accent); }
+.transfer-result { margin: 0; color: var(--text-2); }
 [data-platform="darwin"] { --titlebar-inset: 22px; }
 [data-platform="darwin"] .brand-block, [data-platform="darwin"] .collection-tabs, [data-platform="darwin"] .workspace-empty { --wails-draggable: drag; }
 [data-platform="darwin"] .collection-tab, [data-platform="darwin"] .workspace-empty button { --wails-draggable: no-drag; }

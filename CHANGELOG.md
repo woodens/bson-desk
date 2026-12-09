@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Responsive document workbench with a collapsible desktop inspector and narrow-window
   drawer
 - Collection tabs, resizable columns, command palette, light/dark themes, and four UI languages
+- Extended JSON and JSON Lines file transfer, with an import preview, conflict strategies,
+  progress and cancellation, and atomic export
 
 ### Fixed
 
@@ -34,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Known Limitations
 
-- Import/export, MongoDB database tools, scripts, aggregation, index mutation, SSH,
+- MongoDB database tools, scripts, aggregation, index mutation, SSH,
   advanced TLS, and bulk document mutation are not implemented
 
 [Unreleased]: https://github.com/woodens/bson-desk/commits/main

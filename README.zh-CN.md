@@ -41,10 +41,11 @@ BSON Desk 是一个跨平台的 MongoDB 桌面工作台，面向每天与集合�
 - 使用 MongoDB Extended JSON 插入、复制、替换和确认删除单个文档
 - 查看真实索引元数据，并恢复或重新运行最近 50 条成功查询
 - 使用集合多标签和可调整尺寸的网格，支持浅色、深色主题及中文、英语、日语、法语界面
+- 在桌面端导入和导出 Extended JSON 数组与逐行 JSON 文件
 
 **明确延期**
 
-- 文件导入导出及 `mongodump`、`mongorestore`、`mongoimport`、`mongoexport`
+- 集成 `mongodump`、`mongorestore`、`mongoimport`、`mongoexport`
 - 脚本文件执行和聚合管道编辑器
 - 索引新建与删除
 - SSH 隧道和高级 TLS 配置

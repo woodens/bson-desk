@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, useTemplateRef, watch, type Ref } from 'vue'
-import { Braces, FilePlus2, History, Moon, PanelRightClose, PanelRightOpen, RefreshCw, Rows3, Sun, X } from 'lucide-vue-next'
+import { Braces, FileDown, FilePlus2, FileUp, History, Moon, PanelRightClose, PanelRightOpen, RefreshCw, Rows3, Sun, X } from 'lucide-vue-next'
 import brandMark from './assets/brand-mark.svg'
 import ConfirmDeleteDialog from './components/ConfirmDeleteDialog.vue'
 import ConnectionDialog from './components/ConnectionDialog.vue'
@@ -11,6 +11,7 @@ import DocumentEditorDialog from './components/DocumentEditorDialog.vue'
 import DocumentGrid from './components/DocumentGrid.vue'
 import DocumentInspector from './components/DocumentInspector.vue'
 import ExplorerTree from './components/ExplorerTree.vue'
+import FileTransferDialog from './components/FileTransferDialog.vue'
 import ToastStack from './components/ToastStack.vue'
 import IndexList from './components/IndexList.vue'
 import QueryBar from './components/QueryBar.vue'
@@ -69,6 +70,8 @@ const editorError = ref('')
 const deleteTarget = ref<{ collection: CollectionTarget; identity: string } | null>(null)
 const deleteDocumentBusy = ref(false)
 const deleteDocumentError = ref('')
+const nativeFileTransfers = Boolean((window as Window & { go?: { main?: { App?: { PreviewImportFile?: unknown } } } }).go?.main?.App?.PreviewImportFile)
+const transferDialog = ref<{ mode: 'import' | 'export'; target: CollectionTarget; query: QueryState; identity: string | null } | null>(null)
 
 type MenuState =
   | { kind: 'grid'; x: number; y: number; identity: string; column: string; value: string }
@@ -274,6 +277,21 @@ async function pageTo(skip: number) {
 async function selectDocument(identity: string) {
   await workspace.selectDocument(identity)
   if (workspace.inspectorError.value) notify(workspace.inspectorError.value, 'error')
+}
+
+function openFileTransfer(mode: 'import' | 'export') {
+  const target = workspace.target.value
+  if (!nativeFileTransfers || !target) return
+  transferDialog.value = { mode, target: { ...target }, query: { ...queryModel.value }, identity: workspace.session.value?.selectedIdentity ?? null }
+}
+
+async function refreshImport(target: CollectionTarget) {
+  const node = databasesByConnection[target.connectionId]?.find((item) => item.name === target.database)
+  if (node) {
+    try { node.collections = await backend.listCollections(target.connectionId, target.database) }
+    catch (error) { notify(t('toast.loadCollectionsFailed', { message: messageOf(error) }), 'error') }
+  }
+  if (sameTarget(workspace.target.value, target)) await runQuery()
 }
 
 async function copyToClipboard(value: string, done: string) {
@@ -653,6 +671,7 @@ async function openPalette() {
 }
 
 function closeTopmostLayer() {
+  if (transferDialog.value) return
   if (paletteOpen.value) return void (paletteOpen.value = false)
   if (menu.value) return void (menu.value = null)
   if (deleteTarget.value && !deleteDocumentBusy.value) return void (deleteTarget.value = null)
@@ -668,7 +687,7 @@ useShortcuts({
   closeTab: () => workspace.target.value && workspace.closeCollection(workspace.target.value),
   toggleInspector: () => workspace.session.value && (workspace.session.value.inspectorOpen = !inspectorOpen.value),
   escape: closeTopmostLayer,
-}, () => Boolean(deleteTarget.value || editorOpen.value || connectionDialogOpen.value))
+}, () => Boolean(transferDialog.value || deleteTarget.value || editorOpen.value || connectionDialogOpen.value))
 
 function toggleTheme() {
   theme.value = theme.value === 'dark' ? 'light' : 'dark'
@@ -697,7 +716,7 @@ function messageOf(error: unknown) { return error instanceof Error ? error.messa
         </nav>
         <div class="workspace-toolbar">
           <nav class="view-switcher" :aria-label="t('workspace.views')"><button type="button" :class="{ active: activeView === 'documents' }" @click="selectView('documents')"><Rows3 :size="14" />{{ t('workspace.documents') }}</button><button type="button" :class="{ active: activeView === 'indexes' }" @click="selectView('indexes')"><Braces :size="14" />{{ t('workspace.indexes') }}</button><button type="button" :class="{ active: activeView === 'history' }" @click="selectView('history')"><History :size="14" />{{ t('workspace.history') }}</button></nav>
-          <div class="workspace-actions"><span class="toolbar-count">{{ t('workspace.documentCount', { count: num(workspace.page.value?.total ?? 0) }) }}</span><button class="icon-text-button" type="button" @click="openInsert"><FilePlus2 :size="15" />{{ t('workspace.insert') }}</button><button class="icon-button" type="button" :title="t('workspace.refresh', { key: modifierLabel })" :aria-label="t('workspace.refreshLabel')" :disabled="workspace.queryLoading.value" @click="runQuery"><RefreshCw :size="16" /></button><button class="icon-button" type="button" :title="inspectorOpen ? t('workspace.collapseInspector', { key: modifierLabel }) : t('workspace.openInspector', { key: modifierLabel })" :aria-label="inspectorOpen ? t('inspector.collapse') : t('workspace.openInspector', { key: modifierLabel })" @click="workspace.session.value!.inspectorOpen = !inspectorOpen"><PanelRightClose v-if="inspectorOpen" :size="17" /><PanelRightOpen v-else :size="17" /></button></div>
+          <div class="workspace-actions"><span class="toolbar-count">{{ t('workspace.documentCount', { count: num(workspace.page.value?.total ?? 0) }) }}</span><button class="icon-text-button" type="button" @click="openInsert"><FilePlus2 :size="15" />{{ t('workspace.insert') }}</button><template v-if="nativeFileTransfers"><button class="icon-button" type="button" :title="t('transfer.import')" :aria-label="t('transfer.import')" @click="openFileTransfer('import')"><FileUp :size="16" /></button><button class="icon-button" type="button" :title="t('transfer.export')" :aria-label="t('transfer.export')" @click="openFileTransfer('export')"><FileDown :size="16" /></button></template><button class="icon-button" type="button" :title="t('workspace.refresh', { key: modifierLabel })" :aria-label="t('workspace.refreshLabel')" :disabled="workspace.queryLoading.value" @click="runQuery"><RefreshCw :size="16" /></button><button class="icon-button" type="button" :title="inspectorOpen ? t('workspace.collapseInspector', { key: modifierLabel }) : t('workspace.openInspector', { key: modifierLabel })" :aria-label="inspectorOpen ? t('inspector.collapse') : t('workspace.openInspector', { key: modifierLabel })" @click="workspace.session.value!.inspectorOpen = !inspectorOpen"><PanelRightClose v-if="inspectorOpen" :size="17" /><PanelRightOpen v-else :size="17" /></button></div>
         </div>
 
         <div v-if="activeView === 'documents'" class="document-workbench" :class="{ 'inspector-visible': inspectorOpen }" :style="{ '--inspector-width': `${inspectorWidth}px` }">
@@ -717,6 +736,7 @@ function messageOf(error: unknown) { return error instanceof Error ? error.messa
 
     <ConnectionDialog :open="connectionDialogOpen" :profile="connectionProfile" :busy="connectionBusy" :testing="connectionTesting" :test-succeeded="connectionTestSucceeded" :error="connectionError" @close="connectionDialogOpen = false" @test="testConnection" @save="saveConnection($event, false)" @save-connect="saveConnection($event, true)" />
     <DocumentEditorDialog :open="editorOpen" :mode="editorMode" :identity="editorIdentity" :document="editorDocument" :busy="editorBusy" :error="editorError" @close="editorOpen = false" @save="saveDocument" />
+    <FileTransferDialog v-if="transferDialog" v-bind="transferDialog" :connection-name="connections.find((item) => item.id === transferDialog?.target.connectionId)?.name ?? ''" @close="transferDialog = null" @imported="refreshImport" />
     <CommandPalette :open="paletteOpen" :commands="commands" @run="$event.run()" @close="paletteOpen = false" />
     <ToastStack :toasts="toasts" @dismiss="dismiss" />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menuItems" @select="runMenu" @close="menu = null" />

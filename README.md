@@ -46,10 +46,11 @@ Go Driver, and a Vue 3 + TypeScript frontend, packaged as a single native binary
 - Inspect real index metadata and restore or rerun the latest 50 successful queries
 - Work across collection tabs with a resizable grid, light/dark themes, and
   English, Simplified Chinese, Japanese, or French
+- Import and export Extended JSON arrays and JSON Lines through native file dialogs
 
 **Deliberately deferred**
 
-- File import/export and `mongodump`, `mongorestore`, `mongoimport`, or `mongoexport`
+- Integration with `mongodump`, `mongorestore`, `mongoimport`, and `mongoexport`
 - Script-file execution and an aggregation pipeline editor
 - Index creation or deletion
 - SSH tunnels and advanced TLS configuration

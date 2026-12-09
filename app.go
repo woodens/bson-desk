@@ -25,6 +25,7 @@ type App struct {
 	historyMu   sync.RWMutex
 	historyErr  error
 	startupErr  error
+	transfers   fileTransfers
 }
 
 // NewApp creates a new App application struct

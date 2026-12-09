@@ -358,3 +358,153 @@ export namespace history {
 	}
 
 }
+
+export namespace main {
+
+	export class ImportFilePreview {
+	    id: string;
+	    filename: string;
+	    format: string;
+	    total: number;
+	    sample: string[];
+	    phrase: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ImportFilePreview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.filename = source["filename"];
+	        this.format = source["format"];
+	        this.total = source["total"];
+	        this.sample = source["sample"];
+	        this.phrase = source["phrase"];
+	    }
+	}
+	export class TransferOutcome {
+	    progress: transfer.Progress;
+	    filename: string;
+	    canceled: boolean;
+	    committed: boolean;
+	    error: string;
+
+	    static createFrom(source: any = {}) {
+	        return new TransferOutcome(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.progress = this.convertValues(source["progress"], transfer.Progress);
+	        this.filename = source["filename"];
+	        this.canceled = source["canceled"];
+	        this.committed = source["committed"];
+	        this.error = source["error"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace transfer {
+
+	export class ExportOptions {
+	    scope: string;
+	    format: string;
+	    filter: string;
+	    sort: string;
+	    projection: string;
+	    identities: string[];
+	    allowFields: string[];
+	    denyFields: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new ExportOptions(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.scope = source["scope"];
+	        this.format = source["format"];
+	        this.filter = source["filter"];
+	        this.sort = source["sort"];
+	        this.projection = source["projection"];
+	        this.identities = source["identities"];
+	        this.allowFields = source["allowFields"];
+	        this.denyFields = source["denyFields"];
+	    }
+	}
+	export class ImportOptions {
+	    strategy: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ImportOptions(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.strategy = source["strategy"];
+	    }
+	}
+	export class Progress {
+	    total: number;
+	    processed: number;
+	    inserted: number;
+	    replaced: number;
+	    skipped: number;
+	    failed: number;
+	    unknown: number;
+	    written: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Progress(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.total = source["total"];
+	        this.processed = source["processed"];
+	        this.inserted = source["inserted"];
+	        this.replaced = source["replaced"];
+	        this.skipped = source["skipped"];
+	        this.failed = source["failed"];
+	        this.unknown = source["unknown"];
+	        this.written = source["written"];
+	    }
+	}
+	export class Target {
+	    connectionId: string;
+	    database: string;
+	    collection: string;
+
+	    static createFrom(source: any = {}) {
+	        return new Target(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connectionId = source["connectionId"];
+	        this.database = source["database"];
+	        this.collection = source["collection"];
+	    }
+	}
+
+}
