@@ -15,9 +15,12 @@ import (
 )
 
 type fileTransfers struct {
-	mu       sync.Mutex
-	cancel   context.CancelFunc
-	prepared *preparedImport
+	mu         sync.Mutex
+	cancel     context.CancelFunc
+	prepared   *preparedImport
+	tool       *preparedTool
+	script     *preparedScript
+	scriptStep *pendingScriptStep
 }
 
 type preparedImport struct {
@@ -133,9 +136,8 @@ func (a *App) ExportFile(target transfer.Target, options transfer.ExportOptions)
 	if options.Format == transfer.FormatNDJSON {
 		suffix = ".jsonl"
 	}
-	name := strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(target.Collection)
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title: "Save MongoDB Extended JSON", DefaultFilename: name + suffix,
+		Title: "Save MongoDB Extended JSON", DefaultFilename: filenameForExport(target.Collection, suffix),
 		Filters: []runtime.FileFilter{{DisplayName: "Extended JSON", Pattern: "*" + suffix}},
 	})
 	if err != nil || path == "" {
@@ -162,6 +164,13 @@ func (a *App) CancelFileTransfer() {
 		a.transfers.cancel()
 	}
 	a.transfers.prepared = nil
+	a.transfers.tool = nil
+	a.transfers.script = nil
+	a.transfers.scriptStep = nil
+}
+
+func filenameForExport(name, suffix string) string {
+	return strings.NewReplacer("/", "_", "\\", "_", ":", "_", "*", "_", "?", "_", "\"", "_", "<", "_", ">", "_", "|", "_").Replace(name) + suffix
 }
 
 func (a *App) beginFileTransfer() (context.Context, func(), error) {

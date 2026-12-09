@@ -42,16 +42,31 @@ BSON Desk 是一个跨平台的 MongoDB 桌面工作台，面向每天与集合�
 - 查看真实索引元数据，并恢复或重新运行最近 50 条成功查询
 - 使用集合多标签和可调整尺寸的网格，支持浅色、深色主题及中文、英语、日语、法语界面
 - 在桌面端导入和导出 Extended JSON 数组与逐行 JSON 文件
+- 将单个集合转储为 mongosh 脚本，可选择「仅结构」或「结构和数据」
+- 预览可信的本地脚本，选择逐条确认或连续执行
+- 在「数据库工具」中调用 `mongodump`、`mongorestore`、`mongoimport` 和 `mongoexport`
 
 **明确延期**
 
-- 集成 `mongodump`、`mongorestore`、`mongoimport`、`mongoexport`
-- 脚本文件执行和聚合管道编辑器
+- 聚合管道编辑器
 - 索引新建与删除
 - SSH 隧道和高级 TLS 配置
 - 批量文档修改
 
 本轮已经实现的范围和安全边界见[核心可用性设计](docs/superpowers/specs/2026-08-12-bson-desk-core-usability-design.md)。
+
+### 数据库工具
+
+从集合工具栏「数据库工具」或数据库、集合的右键菜单打开。归档备份恢复和
+CSV 或 Extended JSON 导入导出依赖单独安装的 MongoDB Database Tools。恢复目前
+接受未压缩的 `.archive`，可预检其中一个源库。默认保留目标库已有集合，
+只有显式选择并确认后才会删除同名集合。
+
+集合脚本保留原集合名以及受支持的集合选项和索引，恢复目的地是运行时所选的
+数据库。应用内执行需要 `mongosh` 2.4 或更新版本，只应运行可信的 `.js` 文件，
+上限为 1 MiB 和 10,000 条顶层语句。较大的转储可直接交给 `mongosh`。
+脚本在本机无隔离运行。取消脚本或工具时，已生效的数据库修改不会回滚。
+详见[脚本转储限制](internal/scriptdump/README.md)。
 
 ## 设计原则
 

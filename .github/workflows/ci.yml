@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       mongodb:
-        image: mongo:8.0
+        image: mongo:8.0-noble
         ports:
           - 27017:27017
         options: >-
@@ -32,6 +32,16 @@ jobs:
         with:
           go-version-file: go.mod
       - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Use the same MongoDB tools as the test service
+        env:
+          MONGO_CONTAINER: ${{ job.services.mongodb.id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mongo-bin"
+          for tool in mongod mongosh mongodump mongorestore mongoexport mongoimport; do
+            docker cp -L "$MONGO_CONTAINER:/usr/bin/$tool" "$RUNNER_TEMP/mongo-bin/$tool"
+            "$RUNNER_TEMP/mongo-bin/$tool" --version >/dev/null
+          done
+          printf '%s\n' "$RUNNER_TEMP/mongo-bin" >> "$GITHUB_PATH"
       - run: npm --prefix frontend ci
       - run: npm --prefix frontend run test:unit
       - run: npm --prefix frontend run build
@@ -39,3 +49,4 @@ jobs:
       - run: go test -race -tags webkit2_41 ./...
         env:
           BSON_DESK_TEST_MONGODB_URI: mongodb://127.0.0.1:27017
+          BSON_DESK_TEST_MONGOSH: "1"

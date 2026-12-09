@@ -386,14 +386,7 @@ func (manager *Manager) beginConnection(ctx context.Context, id string, attempt 
 		return "", err
 	}
 
-	password := ""
-	if saved.HasPassword {
-		password, err = manager.vault.Get(ctx, secretKey(id))
-		if err != nil {
-			return "", err
-		}
-	}
-	uri, err := resolvedConnectionURI(saved, password)
+	uri, err := manager.resolveProfileURI(ctx, saved)
 	if err != nil {
 		return "", err
 	}

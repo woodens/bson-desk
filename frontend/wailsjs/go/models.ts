@@ -73,6 +73,71 @@ export namespace connection {
 
 }
 
+export namespace dbtools {
+
+	export class Options {
+	    tool: string;
+	    database: string;
+	    collection: string;
+	    sourceDatabase: string;
+	    format: string;
+	    fields: string;
+	    drop: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new Options(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tool = source["tool"];
+	        this.database = source["database"];
+	        this.collection = source["collection"];
+	        this.sourceDatabase = source["sourceDatabase"];
+	        this.format = source["format"];
+	        this.fields = source["fields"];
+	        this.drop = source["drop"];
+	    }
+	}
+	export class Preview {
+	    filename: string;
+	    digest: string;
+	    phrase: string;
+	    output: string;
+	    bytes: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Preview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.filename = source["filename"];
+	        this.digest = source["digest"];
+	        this.phrase = source["phrase"];
+	        this.output = source["output"];
+	        this.bytes = source["bytes"];
+	    }
+	}
+	export class Result {
+	    output: string;
+	    canceled: boolean;
+	    exitCode: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Result(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.output = source["output"];
+	        this.canceled = source["canceled"];
+	        this.exitCode = source["exitCode"];
+	    }
+	}
+
+}
+
 export namespace document {
 
 	export class DeleteInput {
@@ -383,6 +448,154 @@ export namespace main {
 	        this.phrase = source["phrase"];
 	    }
 	}
+	export class ScriptDumpOutcome {
+	    filename: string;
+	    documents: number;
+	    indexes: number;
+	    canceled: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new ScriptDumpOutcome(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.filename = source["filename"];
+	        this.documents = source["documents"];
+	        this.indexes = source["indexes"];
+	        this.canceled = source["canceled"];
+	    }
+	}
+	export class ScriptFileOutcome {
+	    result: scripts.Result;
+	    error: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ScriptFileOutcome(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.result = this.convertValues(source["result"], scripts.Result);
+	        this.error = source["error"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ScriptFilePreview {
+	    id: string;
+	    plan: scripts.Plan;
+
+	    static createFrom(source: any = {}) {
+	        return new ScriptFilePreview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.plan = this.convertValues(source["plan"], scripts.Plan);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ToolFileOutcome {
+	    filename: string;
+	    result: dbtools.Result;
+	    error: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolFileOutcome(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.filename = source["filename"];
+	        this.result = this.convertValues(source["result"], dbtools.Result);
+	        this.error = source["error"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ToolFilePreview {
+	    id: string;
+	    preview: dbtools.Preview;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolFilePreview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.preview = this.convertValues(source["preview"], dbtools.Preview);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class TransferOutcome {
 	    progress: transfer.Progress;
 	    filename: string;
@@ -420,6 +633,83 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+
+}
+
+export namespace scripts {
+
+	export class Step {
+	    line: number;
+	    source: string;
+	    warnings: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new Step(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = source["line"];
+	        this.source = source["source"];
+	        this.warnings = source["warnings"];
+	    }
+	}
+	export class Plan {
+	    filename: string;
+	    digest: string;
+	    phrase: string;
+	    source: string;
+	    steps: Step[];
+
+	    static createFrom(source: any = {}) {
+	        return new Plan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.filename = source["filename"];
+	        this.digest = source["digest"];
+	        this.phrase = source["phrase"];
+	        this.source = source["source"];
+	        this.steps = this.convertValues(source["steps"], Step);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Result {
+	    exitCode: number;
+	    canceled: boolean;
+	    stepsCompleted: number;
+	    output: string;
+
+	    static createFrom(source: any = {}) {
+	        return new Result(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.exitCode = source["exitCode"];
+	        this.canceled = source["canceled"];
+	        this.stepsCompleted = source["stepsCompleted"];
+	        this.output = source["output"];
+	    }
 	}
 
 }

@@ -489,6 +489,9 @@ code, pre, .mono-input { font-family: var(--mono); }
 .transfer-sample { min-width: 0; border: 1px solid var(--border); border-radius: var(--r-md); }
 .transfer-sample summary { padding: 8px 10px; cursor: pointer; overflow-wrap: anywhere; }
 .transfer-sample pre { max-height: 190px; margin: 0; padding: 8px 10px; overflow: auto; background: var(--bg-soft); }
+.connection-dialog > .operation-checkbox { display: flex; align-items: center; gap: 7px; }
+.connection-dialog .operation-checkbox input { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--accent); }
+.operation-warning { color: var(--danger); }
 .transfer-progress { display: grid; gap: 4px; }
 .transfer-progress progress { width: 100%; accent-color: var(--accent); }
 .transfer-result { margin: 0; color: var(--text-2); }

@@ -97,4 +97,24 @@ describe('App', () => {
     expect(api.deleteDocument).toHaveBeenCalledWith({ connectionId: 'local', database: 'sample', collection: 'items' }, documents[0].identity)
     wrapper.unmount()
   })
+
+  it('keeps a database-tools menu on the connection where it was opened', async () => {
+    vi.stubGlobal('go', { main: { App: { PreviewScriptFile: vi.fn() } } })
+    const other = { ...profile, id: 'other', name: 'Other MongoDB' }
+    api.listConnections.mockResolvedValue([profile, other])
+    api.isConnected.mockResolvedValue(true)
+    api.listDatabases.mockResolvedValue(['sample'])
+    const wrapper = mount(App)
+    try {
+      await flushPromises()
+      await wrapper.get('.database-node').trigger('contextmenu')
+      await wrapper.findAll('.connection-select')[1].trigger('click')
+      await flushPromises()
+      await wrapper.findAll('[role="menuitem"]').find((item) => item.text() === 'mongorestore')?.trigger('click')
+      expect(wrapper.get('[role="dialog"]').text()).toContain('Local MongoDB / sample')
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
 })

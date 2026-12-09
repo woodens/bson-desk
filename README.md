@@ -47,17 +47,35 @@ Go Driver, and a Vue 3 + TypeScript frontend, packaged as a single native binary
 - Work across collection tabs with a resizable grid, light/dark themes, and
   English, Simplified Chinese, Japanese, or French
 - Import and export Extended JSON arrays and JSON Lines through native file dialogs
+- Dump a collection to a mongosh script, with structure only or with documents
+- Preview and run trusted local scripts, one statement at a time or continuously
+- Run `mongodump`, `mongorestore`, `mongoimport`, and `mongoexport` from Database Tools
 
 **Deliberately deferred**
 
-- Integration with `mongodump`, `mongorestore`, `mongoimport`, and `mongoexport`
-- Script-file execution and an aggregation pipeline editor
+- Aggregation pipeline editor
 - Index creation or deletion
 - SSH tunnels and advanced TLS configuration
 - Bulk document mutation
 
 See the [core usability design](docs/superpowers/specs/2026-08-12-bson-desk-core-usability-design.md)
 for the implemented scope and safety boundaries.
+
+### Database Tools
+
+Open **Database Tools** in the collection toolbar or use the database or collection
+context menu. Install MongoDB Database Tools separately for archive backup/restore
+and CSV or Extended JSON import/export. Restore accepts an uncompressed
+`.archive`, previews a single source database, and keeps existing collections
+unless you explicitly enable and confirm dropping matching collections.
+
+Collection script dumps preserve the collection name, supported options, and
+indexes; the destination is the database selected when running the script.
+In-app execution requires `mongosh` 2.4 or later and accepts trusted `.js` files up
+to 1 MiB and 10,000 top-level statements. Run larger dumps with `mongosh` directly.
+Scripts run locally without isolation, and canceling a script or Database Tool
+does not roll back changes already applied. See
+[script dump limitations](internal/scriptdump/README.md).
 
 ## Design Principles
 

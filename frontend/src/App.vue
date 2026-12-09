@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, useTemplateRef, watch, type Ref } from 'vue'
-import { Braces, FileDown, FilePlus2, FileUp, History, Moon, PanelRightClose, PanelRightOpen, RefreshCw, Rows3, Sun, X } from 'lucide-vue-next'
+import { Braces, FileDown, FilePlus2, FileUp, History, Moon, PanelRightClose, PanelRightOpen, RefreshCw, Rows3, Sun, Wrench, X } from 'lucide-vue-next'
 import brandMark from './assets/brand-mark.svg'
 import ConfirmDeleteDialog from './components/ConfirmDeleteDialog.vue'
 import ConnectionDialog from './components/ConnectionDialog.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import ConnectionPanel from './components/ConnectionPanel.vue'
 import ContextMenu from './components/ContextMenu.vue'
+import DatabaseToolsDialog from './components/DatabaseToolsDialog.vue'
 import DocumentEditorDialog from './components/DocumentEditorDialog.vue'
 import DocumentGrid from './components/DocumentGrid.vue'
 import DocumentInspector from './components/DocumentInspector.vue'
 import ExplorerTree from './components/ExplorerTree.vue'
 import FileTransferDialog from './components/FileTransferDialog.vue'
+import ScriptFileDialog from './components/ScriptFileDialog.vue'
 import ToastStack from './components/ToastStack.vue'
 import IndexList from './components/IndexList.vue'
 import QueryBar from './components/QueryBar.vue'
@@ -70,19 +72,41 @@ const editorError = ref('')
 const deleteTarget = ref<{ collection: CollectionTarget; identity: string } | null>(null)
 const deleteDocumentBusy = ref(false)
 const deleteDocumentError = ref('')
-const nativeFileTransfers = Boolean((window as Window & { go?: { main?: { App?: { PreviewImportFile?: unknown } } } }).go?.main?.App?.PreviewImportFile)
+const nativeApp = (window as Window & { go?: { main?: { App?: { PreviewImportFile?: unknown; PreviewScriptFile?: unknown } } } }).go?.main?.App
+const nativeFileTransfers = Boolean(nativeApp?.PreviewImportFile)
+const nativeOperations = Boolean(nativeApp?.PreviewScriptFile)
 const transferDialog = ref<{ mode: 'import' | 'export'; target: CollectionTarget; query: QueryState; identity: string | null } | null>(null)
+const scriptModes = ['script-run', 'script-dump'] as const
+const databaseTools = ['mongodump', 'mongorestore', 'mongoimport', 'mongoexport'] as const
+type ScriptMode = typeof scriptModes[number]
+type DatabaseTool = typeof databaseTools[number]
+type Operation = ScriptMode | DatabaseTool
+const operationDialog = ref<{ action: Operation; target: CollectionTarget } | null>(null)
+const scriptDialog = computed(() => {
+  const current = operationDialog.value
+  return current && (current.action === 'script-run' || current.action === 'script-dump') ? { mode: current.action, target: current.target } : null
+})
+const toolsDialog = computed(() => {
+  const current = operationDialog.value
+  return current && !scriptDialog.value ? { tool: current.action, target: current.target } : null
+})
+
+function operationItem(action: Operation): ContextMenuItem {
+  return { action, label: action === 'script-run' ? t('tools.scriptRun') : action === 'script-dump' ? t('tools.scriptDump') : action }
+}
 
 type MenuState =
   | { kind: 'grid'; x: number; y: number; identity: string; column: string; value: string }
-  | { kind: 'collection'; x: number; y: number; database: string; collection: string }
-  | { kind: 'database'; x: number; y: number; database: string }
+  | { kind: 'collection'; x: number; y: number; connectionId: string; database: string; collection: string }
+  | { kind: 'database'; x: number; y: number; connectionId: string; database: string }
   | { kind: 'tab'; x: number; y: number; tab: CollectionTarget }
+  | { kind: 'tools'; x: number; y: number; target: CollectionTarget }
 
 const menu = ref<MenuState | null>(null)
 const menuItems = computed<ContextMenuItem[]>(() => {
   const active = menu.value
   if (!active) return []
+  if (active.kind === 'tools') return [...scriptModes, ...databaseTools].map(operationItem)
   if (active.kind === 'grid') return [
     { label: t('menu.copyValue'), action: 'copy-value' },
     { label: t('menu.copyDocument'), action: 'copy-document' },
@@ -94,10 +118,12 @@ const menuItems = computed<ContextMenuItem[]>(() => {
     { label: t('menu.open'), action: 'open' },
     { label: t('menu.showIndexes'), action: 'indexes' },
     { label: t('menu.copyName'), action: 'copy-name' },
+    ...(nativeOperations ? (['script-dump', 'mongoimport', 'mongoexport', 'mongodump'] as const).map(operationItem) : []),
   ]
   if (active.kind === 'database') return [
     { label: t('menu.refreshCollections'), action: 'refresh' },
     { label: t('menu.copyName'), action: 'copy-name' },
+    ...(nativeOperations ? (['script-run', 'mongodump', 'mongorestore', 'mongoimport'] as const).map(operationItem) : []),
   ]
   const only = workspace.tabs.value.length < 2
   return [
@@ -285,13 +311,32 @@ function openFileTransfer(mode: 'import' | 'export') {
   transferDialog.value = { mode, target: { ...target }, query: { ...queryModel.value }, identity: workspace.session.value?.selectedIdentity ?? null }
 }
 
+function openTools(event: MouseEvent) {
+  const target = workspace.target.value
+  if (!target) return
+  const bounds = (event.currentTarget as HTMLButtonElement).getBoundingClientRect()
+  menu.value = { kind: 'tools', target: { ...target }, x: bounds.right - 192, y: bounds.bottom + 4 }
+}
+
+function openOperation(action: string, target: CollectionTarget) {
+  const operation = [...scriptModes, ...databaseTools].find((item) => item === action)
+  if (!nativeOperations || !operation) return false
+  operationDialog.value = { action: operation, target: { ...target } }
+  return true
+}
+
 async function refreshImport(target: CollectionTarget) {
   const node = databasesByConnection[target.connectionId]?.find((item) => item.name === target.database)
   if (node) {
     try { node.collections = await backend.listCollections(target.connectionId, target.database) }
     catch (error) { notify(t('toast.loadCollectionsFailed', { message: messageOf(error) }), 'error') }
   }
-  if (sameTarget(workspace.target.value, target)) await runQuery()
+  const current = workspace.target.value
+  if (current?.connectionId === target.connectionId && current.database === target.database &&
+    (!target.collection || current.collection === target.collection)) {
+    if (activeView.value === 'indexes') await loadIndexes()
+    if (activeView.value === 'documents') await runQuery()
+  }
 }
 
 async function copyToClipboard(value: string, done: string) {
@@ -303,17 +348,22 @@ async function runMenu(action: string) {
   const active = menu.value
   menu.value = null
   if (!active) return
+  if (active.kind === 'tools') return void openOperation(action, active.target)
   if (active.kind === 'grid') return runGridMenu(active, action)
+  if ((active.kind === 'database' || active.kind === 'collection') &&
+    openOperation(action, {
+      connectionId: active.connectionId, database: active.database,
+      collection: active.kind === 'collection' ? active.collection : '',
+    })) return
   if (active.kind === 'database') {
-    if (action === 'refresh') await refreshExplorer()
+    if (action === 'refresh') await refreshImport({ connectionId: active.connectionId, database: active.database, collection: '' })
     else await copyToClipboard(active.database, t('toast.copied', { what: active.database }))
     return
   }
   if (active.kind === 'collection') {
     const name = `${active.database}.${active.collection}`
     if (action === 'copy-name') return copyToClipboard(name, t('toast.copied', { what: name }))
-    if (!activeConnectionId.value) return
-    await activateTab({ connectionId: activeConnectionId.value, database: active.database, collection: active.collection })
+    await activateTab({ connectionId: active.connectionId, database: active.database, collection: active.collection })
     if (action === 'indexes') workspace.setView('indexes')
     return
   }
@@ -642,6 +692,9 @@ const commands = computed<Command[]>(() => {
     list.push({ id: 'action:run', group: t('palette.groupAction'), label: t('query.run'), hint: `${modifierLabel}R`, run: () => void runQuery() })
     list.push({ id: 'action:filter', group: t('palette.groupAction'), label: t('query.filter'), hint: `${modifierLabel}F`, run: () => queryBar.value?.focus() })
     list.push({ id: 'action:insert', group: t('palette.groupAction'), label: t('workspace.insert'), run: () => openInsert() })
+    if (nativeOperations) for (const action of [...scriptModes, ...databaseTools]) {
+      list.push({ id: action, group: t('tools.title'), label: operationItem(action).label, run: () => void openOperation(action, target) })
+    }
   }
   list.push({ id: 'action:connection', group: t('palette.groupAction'), label: t('connections.new'), hint: `${modifierLabel}N`, run: () => openConnectionDialog() })
   list.push({ id: 'theme', group: t('palette.groupAppearance'), label: theme.value === 'dark' ? t('theme.toLight') : t('theme.toDark'), run: () => toggleTheme() })
@@ -671,7 +724,7 @@ async function openPalette() {
 }
 
 function closeTopmostLayer() {
-  if (transferDialog.value) return
+  if (transferDialog.value || operationDialog.value) return
   if (paletteOpen.value) return void (paletteOpen.value = false)
   if (menu.value) return void (menu.value = null)
   if (deleteTarget.value && !deleteDocumentBusy.value) return void (deleteTarget.value = null)
@@ -687,7 +740,7 @@ useShortcuts({
   closeTab: () => workspace.target.value && workspace.closeCollection(workspace.target.value),
   toggleInspector: () => workspace.session.value && (workspace.session.value.inspectorOpen = !inspectorOpen.value),
   escape: closeTopmostLayer,
-}, () => Boolean(transferDialog.value || deleteTarget.value || editorOpen.value || connectionDialogOpen.value))
+}, () => Boolean(transferDialog.value || operationDialog.value || deleteTarget.value || editorOpen.value || connectionDialogOpen.value))
 
 function toggleTheme() {
   theme.value = theme.value === 'dark' ? 'light' : 'dark'
@@ -702,7 +755,7 @@ function messageOf(error: unknown) { return error instanceof Error ? error.messa
     <aside class="resource-sidebar" data-testid="explorer">
       <div class="brand-block"><img :src="brandMark" alt="" /><div><h1>BSON Desk</h1><p>MongoDB Workbench</p></div></div>
       <ConnectionPanel :connections="connections" :active-connection-id="activeConnectionId" @add="openConnectionDialog()" @select="selectConnection" @edit="openConnectionDialog" @duplicate="duplicateConnection" @connect="connectConnection" @disconnect="disconnectConnection" @delete="deleteConnection" />
-      <ExplorerTree :databases="activeDatabases" :selected-collection="selectedCollectionKey" :context-collection="menu?.kind === 'collection' ? `${menu.database}.${menu.collection}` : null" :context-database="menu?.kind === 'database' ? menu.database : null" :search="search" :disabled="activeConnection?.status !== 'connected'" @update:search="search = $event" @toggle-database="toggleDatabase" @expand-database="expandDatabase" @select-collection="selectCollection" @refresh="refreshExplorer" @menu-database="menu = { kind: 'database', ...$event }" @menu-collection="menu = { kind: 'collection', ...$event }" />
+      <ExplorerTree :databases="activeDatabases" :selected-collection="selectedCollectionKey" :context-collection="menu?.kind === 'collection' && menu.connectionId === activeConnectionId ? `${menu.database}.${menu.collection}` : null" :context-database="menu?.kind === 'database' && menu.connectionId === activeConnectionId ? menu.database : null" :search="search" :disabled="activeConnection?.status !== 'connected'" @update:search="search = $event" @toggle-database="toggleDatabase" @expand-database="expandDatabase" @select-collection="selectCollection" @refresh="refreshExplorer" @menu-database="activeConnectionId && (menu = { kind: 'database', connectionId: activeConnectionId, ...$event })" @menu-collection="activeConnectionId && (menu = { kind: 'collection', connectionId: activeConnectionId, ...$event })" />
     </aside>
     <div class="sidebar-splitter" role="separator" aria-orientation="vertical" :aria-label="t('splitter.explorer')" :title="t('splitter.hint')" :data-dragging="resizingSidebar" @mousedown.prevent="startSidebarResize" @dblclick="resetSidebarWidth"></div>
 
@@ -716,7 +769,7 @@ function messageOf(error: unknown) { return error instanceof Error ? error.messa
         </nav>
         <div class="workspace-toolbar">
           <nav class="view-switcher" :aria-label="t('workspace.views')"><button type="button" :class="{ active: activeView === 'documents' }" @click="selectView('documents')"><Rows3 :size="14" />{{ t('workspace.documents') }}</button><button type="button" :class="{ active: activeView === 'indexes' }" @click="selectView('indexes')"><Braces :size="14" />{{ t('workspace.indexes') }}</button><button type="button" :class="{ active: activeView === 'history' }" @click="selectView('history')"><History :size="14" />{{ t('workspace.history') }}</button></nav>
-          <div class="workspace-actions"><span class="toolbar-count">{{ t('workspace.documentCount', { count: num(workspace.page.value?.total ?? 0) }) }}</span><button class="icon-text-button" type="button" @click="openInsert"><FilePlus2 :size="15" />{{ t('workspace.insert') }}</button><template v-if="nativeFileTransfers"><button class="icon-button" type="button" :title="t('transfer.import')" :aria-label="t('transfer.import')" @click="openFileTransfer('import')"><FileUp :size="16" /></button><button class="icon-button" type="button" :title="t('transfer.export')" :aria-label="t('transfer.export')" @click="openFileTransfer('export')"><FileDown :size="16" /></button></template><button class="icon-button" type="button" :title="t('workspace.refresh', { key: modifierLabel })" :aria-label="t('workspace.refreshLabel')" :disabled="workspace.queryLoading.value" @click="runQuery"><RefreshCw :size="16" /></button><button class="icon-button" type="button" :title="inspectorOpen ? t('workspace.collapseInspector', { key: modifierLabel }) : t('workspace.openInspector', { key: modifierLabel })" :aria-label="inspectorOpen ? t('inspector.collapse') : t('workspace.openInspector', { key: modifierLabel })" @click="workspace.session.value!.inspectorOpen = !inspectorOpen"><PanelRightClose v-if="inspectorOpen" :size="17" /><PanelRightOpen v-else :size="17" /></button></div>
+          <div class="workspace-actions"><span class="toolbar-count">{{ t('workspace.documentCount', { count: num(workspace.page.value?.total ?? 0) }) }}</span><button class="icon-text-button" type="button" @click="openInsert"><FilePlus2 :size="15" />{{ t('workspace.insert') }}</button><template v-if="nativeFileTransfers"><button class="icon-button" type="button" :title="t('transfer.import')" :aria-label="t('transfer.import')" @click="openFileTransfer('import')"><FileUp :size="16" /></button><button class="icon-button" type="button" :title="t('transfer.export')" :aria-label="t('transfer.export')" @click="openFileTransfer('export')"><FileDown :size="16" /></button></template><button v-if="nativeOperations" class="icon-button" type="button" aria-haspopup="menu" :aria-expanded="menu?.kind === 'tools'" :title="t('tools.title')" :aria-label="t('tools.title')" @click="openTools"><Wrench :size="16" /></button><button class="icon-button" type="button" :title="t('workspace.refresh', { key: modifierLabel })" :aria-label="t('workspace.refreshLabel')" :disabled="workspace.queryLoading.value" @click="runQuery"><RefreshCw :size="16" /></button><button class="icon-button" type="button" :title="inspectorOpen ? t('workspace.collapseInspector', { key: modifierLabel }) : t('workspace.openInspector', { key: modifierLabel })" :aria-label="inspectorOpen ? t('inspector.collapse') : t('workspace.openInspector', { key: modifierLabel })" @click="workspace.session.value!.inspectorOpen = !inspectorOpen"><PanelRightClose v-if="inspectorOpen" :size="17" /><PanelRightOpen v-else :size="17" /></button></div>
         </div>
 
         <div v-if="activeView === 'documents'" class="document-workbench" :class="{ 'inspector-visible': inspectorOpen }" :style="{ '--inspector-width': `${inspectorWidth}px` }">
@@ -737,6 +790,8 @@ function messageOf(error: unknown) { return error instanceof Error ? error.messa
     <ConnectionDialog :open="connectionDialogOpen" :profile="connectionProfile" :busy="connectionBusy" :testing="connectionTesting" :test-succeeded="connectionTestSucceeded" :error="connectionError" @close="connectionDialogOpen = false" @test="testConnection" @save="saveConnection($event, false)" @save-connect="saveConnection($event, true)" />
     <DocumentEditorDialog :open="editorOpen" :mode="editorMode" :identity="editorIdentity" :document="editorDocument" :busy="editorBusy" :error="editorError" @close="editorOpen = false" @save="saveDocument" />
     <FileTransferDialog v-if="transferDialog" v-bind="transferDialog" :connection-name="connections.find((item) => item.id === transferDialog?.target.connectionId)?.name ?? ''" @close="transferDialog = null" @imported="refreshImport" />
+    <ScriptFileDialog v-if="scriptDialog" v-bind="scriptDialog" :connection-name="connections.find((item) => item.id === scriptDialog?.target.connectionId)?.name ?? ''" @close="operationDialog = null" @changed="refreshImport" />
+    <DatabaseToolsDialog v-else-if="toolsDialog" v-bind="toolsDialog" :connection-name="connections.find((item) => item.id === toolsDialog?.target.connectionId)?.name ?? ''" @close="operationDialog = null" @changed="refreshImport" />
     <CommandPalette :open="paletteOpen" :commands="commands" @run="$event.run()" @close="paletteOpen = false" />
     <ToastStack :toasts="toasts" @dismiss="dismiss" />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menuItems" @select="runMenu" @close="menu = null" />

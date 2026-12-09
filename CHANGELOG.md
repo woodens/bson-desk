@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Collection tabs, resizable columns, command palette, light/dark themes, and four UI languages
 - Extended JSON and JSON Lines file transfer, with an import preview, conflict strategies,
   progress and cancellation, and atomic export
+- Structure-only and structure-plus-data collection dumps as mongosh scripts
+- Offline JavaScript preview with flagged statements, typed confirmation, step approvals,
+  continuous execution, and bounded output
+- Official MongoDB Database Tools for archive backup and previewed restore, plus CSV and
+  Extended JSON import and export
 
 ### Fixed
 
@@ -36,7 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Known Limitations
 
-- MongoDB database tools, scripts, aggregation, index mutation, SSH,
-  advanced TLS, and bulk document mutation are not implemented
+- In-app script preview is limited to 1 MiB and 10,000 top-level statements; archive
+  restore currently accepts uncompressed archives only
+- Aggregation, index mutation, SSH, advanced TLS, and bulk document mutation are not implemented
 
 [Unreleased]: https://github.com/woodens/bson-desk/commits/main
