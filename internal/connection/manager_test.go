@@ -95,6 +95,84 @@ func (client *fakeClient) ReplaceDocument(
 	return client.matched, client.modified, nil
 }
 
+func TestChangingConnectionAddressInvalidatesActiveClient(t *testing.T) {
+	ctx := context.Background()
+	original := &fakeClient{}
+	manager := NewManager(vault.NewMemory(), func(context.Context, string) (Client, error) {
+		return original, nil
+	})
+	input := SaveConnectionInput{Name: "Local", URI: "mongodb://localhost:27017"}
+	saved, err := manager.SaveConnection(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Connect(ctx, saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	input.ID = saved.ID
+	input.Name = "Renamed"
+	if _, err := manager.SaveConnection(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	if !manager.IsConnected(saved.ID) {
+		t.Fatal("renaming a profile should preserve its connection")
+	}
+	input.URI = "mongodb://localhost:27018"
+	if _, err := manager.SaveConnection(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	if !original.disconnected || manager.IsConnected(saved.ID) {
+		t.Fatal("edited profile can still use the previous server")
+	}
+}
+
+func TestDeleteCancelsAnInFlightConnection(t *testing.T) {
+	ctx := context.Background()
+	client := &fakeClient{}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	manager := NewManager(vault.NewMemory(), func(context.Context, string) (Client, error) {
+		close(started)
+		<-release
+		return client, nil
+	})
+	saved, err := manager.SaveConnection(ctx, SaveConnectionInput{Name: "Local", URI: "mongodb://localhost:27017"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connected := make(chan error, 1)
+	go func() { connected <- manager.Connect(ctx, saved.ID) }()
+	<-started
+	err = manager.DeleteConnection(ctx, saved.ID)
+	close(release)
+	connectErr := <-connected
+	if err != nil {
+		t.Fatal(err)
+	}
+	if connectErr == nil || manager.IsConnected(saved.ID) || !client.disconnected {
+		t.Fatalf("deleted profile retained a connection: %v", connectErr)
+	}
+}
+
+func TestSavedProfilesRejectSecretsInURIOptions(t *testing.T) {
+	manager := NewManager(vault.NewMemory(), nil)
+	for _, options := range []string{
+		"authMechanismProperties=AWS_SESSION_TOKEN%3Afixture",
+		"tls=true;TLSCertificateKeyFilePassword=fixture",
+		"sslClientCertificateKeyPassword=fixture",
+	} {
+		_, err := manager.SaveConnection(context.Background(), SaveConnectionInput{
+			Name: "Local", URI: "mongodb://localhost/?" + options,
+		})
+		if err == nil || strings.Contains(err.Error(), "fixture") {
+			t.Errorf("secret option should be rejected with a redacted error, got %v", err)
+		}
+	}
+	if len(manager.ListConnections()) != 0 {
+		t.Fatal("a profile with a URI secret was saved")
+	}
+}
+
 func TestRedactConnectionURIRemovesCredentials(t *testing.T) {
 	t.Parallel()
 

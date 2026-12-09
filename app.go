@@ -41,10 +41,8 @@ func newAppWithStorage(configDirectory string, secretStore vault.Store) *App {
 	if err != nil {
 		return newAppWithStartupError(err)
 	}
-	historyRepository, err := history.NewFileRepository(filepath.Join(configDirectory, "query-history.json"))
-	if err != nil {
-		return newAppWithStartupError(err)
-	}
+	// The history repository reports its load error independently until reset.
+	historyRepository, _ := history.NewFileRepository(filepath.Join(configDirectory, "query-history.json"))
 	return NewAppWithServices(connection.NewManagerWithRepository(repository, secretStore, nil), historyRepository)
 }
 

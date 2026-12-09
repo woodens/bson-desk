@@ -82,9 +82,41 @@ export interface QueryHistoryEntry extends FindInput {
 }
 
 export interface QuerySession extends QueryState {
+  view: WorkspaceView
   inspectorMode: InspectorMode
   inspectorOpen: boolean
   selectedIdentity: string | null
+  columns: string[]
+  columnWidths: Record<string, number>
+  page: Page | null
+  document: DocumentResult | null
+  queryLoading: boolean
+  queryError: string
+  inspectorLoading: boolean
+  inspectorError: string
+}
+
+export type ToastKind = 'info' | 'success' | 'error'
+
+export interface Toast {
+  id: number
+  kind: ToastKind
+  message: string
+}
+
+export interface Command {
+  id: string
+  group: string
+  label: string
+  hint?: string
+  run: () => void
+}
+
+export interface ContextMenuItem {
+  label: string
+  action: string
+  danger?: boolean
+  disabled?: boolean
 }
 
 export interface Backend {

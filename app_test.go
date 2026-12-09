@@ -212,6 +212,33 @@ func TestAppPreservesCorruptConnectionMetadata(t *testing.T) {
 	}
 }
 
+func TestCorruptHistoryCanBeResetWithoutBlockingConnections(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "query-history.json")
+	const corrupt = "{not-json"
+	if err := os.WriteFile(path, []byte(corrupt), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := newAppWithStorage(dir, vault.NewMemory())
+	if _, err := app.SaveConnection(connection.SaveConnectionInput{Name: "Local", URI: "mongodb://localhost:27017"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.ListQueryHistory(); err == nil {
+		t.Fatal("history corruption was not reported")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != corrupt {
+		t.Fatalf("history was changed before reset: %v", err)
+	}
+	if err := app.ClearQueryHistory(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := newAppWithStorage(dir, vault.NewMemory())
+	if entries, err := reopened.ListQueryHistory(); err != nil || len(entries) != 0 {
+		t.Fatalf("history after reset = %v, %v", entries, err)
+	}
+}
+
 func TestAppBindsConnectionLifecycleAndRedactsErrors(t *testing.T) {
 	t.Parallel()
 

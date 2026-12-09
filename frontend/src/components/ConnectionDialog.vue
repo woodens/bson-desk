@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
 import { Check, Eye, EyeOff, LoaderCircle, PlugZap, Save, X } from 'lucide-vue-next'
+import { t } from '../lib/i18n'
 import type { SaveConnectionInput, SavedConnection } from '../lib/types'
 
 const props = defineProps<{ open: boolean; profile: SavedConnection | null; busy: boolean; error: string; testing: boolean; testSucceeded: boolean }>()
@@ -27,22 +28,22 @@ function input(): SaveConnectionInput {
 <template>
   <div v-if="open" class="modal-backdrop" @mousedown.self="!busy && emit('close')">
     <form class="connection-dialog" role="dialog" aria-modal="true" aria-labelledby="connection-title" @submit.prevent="emit('saveConnect', input())">
-      <header><div><p class="eyebrow">Connection profile</p><h2 id="connection-title">{{ isEditing ? 'Edit MongoDB connection' : 'New MongoDB connection' }}</h2></div><button class="icon-button" type="button" aria-label="Close" title="Close" :disabled="busy" @click="emit('close')"><X :size="18" /></button></header>
-      <label><span>Name</span><input v-model="form.name" name="name" required placeholder="Local development" /></label>
-      <label><span>MongoDB URI</span><input v-model="form.uri" class="mono-input" name="uri" required spellcheck="false" /></label>
+      <header><div><p class="eyebrow">{{ t('dialog.connectionEyebrow') }}</p><h2 id="connection-title">{{ isEditing ? t('dialog.editConnection') : t('dialog.newConnection') }}</h2></div><button class="icon-button" type="button" :aria-label="t('common.close')" :title="t('common.close')" :disabled="busy" @click="emit('close')"><X :size="18" /></button></header>
+      <label><span>{{ t('dialog.name') }}</span><input v-model="form.name" name="name" required :placeholder="t('dialog.namePlaceholder')" /></label>
+      <label><span>{{ t('dialog.uri') }}</span><input v-model="form.uri" class="mono-input" name="uri" required spellcheck="false" /></label>
       <div class="connection-auth-grid">
-        <label><span>Username</span><input v-model="form.username" name="username" autocomplete="username" /></label>
-        <label><span>Password</span><div class="password-input"><input v-model="form.password" name="password" :type="form.showPassword ? 'text' : 'password'" autocomplete="new-password" :placeholder="isEditing && profile?.hasPassword ? 'Keep current password' : ''" :disabled="form.clearPassword" /><button type="button" :title="form.showPassword ? 'Hide password' : 'Show password'" :aria-label="form.showPassword ? 'Hide password' : 'Show password'" @click="form.showPassword = !form.showPassword"><EyeOff v-if="form.showPassword" :size="15" /><Eye v-else :size="15" /></button></div></label>
-        <label class="authentication-database"><span>Authentication database</span><input v-model="form.authenticationDatabase" name="authenticationDatabase" placeholder="admin" /></label>
+        <label><span>{{ t('dialog.username') }}</span><input v-model="form.username" name="username" autocomplete="username" /></label>
+        <label><span>{{ t('dialog.password') }}</span><div class="password-input"><input v-model="form.password" name="password" :type="form.showPassword ? 'text' : 'password'" autocomplete="new-password" :placeholder="isEditing && profile?.hasPassword ? t('dialog.keepPassword') : ''" :disabled="form.clearPassword" /><button type="button" :title="form.showPassword ? t('dialog.hidePassword') : t('dialog.showPassword')" :aria-label="form.showPassword ? t('dialog.hidePassword') : t('dialog.showPassword')" @click="form.showPassword = !form.showPassword"><EyeOff v-if="form.showPassword" :size="15" /><Eye v-else :size="15" /></button></div></label>
+        <label class="authentication-database"><span>{{ t('dialog.authDatabase') }}</span><input v-model="form.authenticationDatabase" name="authenticationDatabase" placeholder="admin" /></label>
       </div>
-      <label v-if="isEditing && profile?.hasPassword" class="checkbox-row"><input v-model="form.clearPassword" type="checkbox" /><span>Remove saved password</span></label>
-      <p v-if="isEditing && profile?.hasPassword && !form.clearPassword" class="dialog-help">Leave password blank to keep the current saved password.</p>
+      <label v-if="isEditing && profile?.hasPassword" class="checkbox-row"><input v-model="form.clearPassword" type="checkbox" /><span>{{ t('dialog.removePassword') }}</span></label>
+      <p v-if="isEditing && profile?.hasPassword && !form.clearPassword" class="dialog-help">{{ t('dialog.passwordHelp') }}</p>
       <p v-if="error" class="dialog-error" role="alert">{{ error }}</p>
-      <p v-if="testSucceeded" class="dialog-success"><Check :size="15" />Connection succeeded</p>
+      <p v-if="testSucceeded" class="dialog-success"><Check :size="15" />{{ t('dialog.testSucceeded') }}</p>
       <footer>
-        <button type="button" :disabled="busy || testing" @click="emit('test', input())"><LoaderCircle v-if="testing" class="spin" :size="15" /><PlugZap v-else :size="15" />{{ testing ? 'Testing' : 'Test' }}</button>
-        <button type="button" :disabled="busy || testing" @click="emit('save', input())"><Save :size="15" />Save</button>
-        <button class="primary-button" type="submit" :disabled="busy || testing"><LoaderCircle v-if="busy" class="spin" :size="15" /><PlugZap v-else :size="15" />{{ busy ? 'Connecting' : 'Save and connect' }}</button>
+        <button type="button" :disabled="busy || testing" @click="emit('test', input())"><LoaderCircle v-if="testing" class="spin" :size="15" /><PlugZap v-else :size="15" />{{ testing ? t('dialog.testing') : t('dialog.test') }}</button>
+        <button type="button" :disabled="busy || testing" @click="emit('save', input())"><Save :size="15" />{{ t('common.save') }}</button>
+        <button class="primary-button" type="submit" :disabled="busy || testing"><LoaderCircle v-if="busy" class="spin" :size="15" /><PlugZap v-else :size="15" />{{ busy ? t('dialog.connecting') : t('dialog.saveAndConnect') }}</button>
       </footer>
     </form>
   </div>

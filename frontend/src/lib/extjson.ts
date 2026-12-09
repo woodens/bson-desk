@@ -35,6 +35,36 @@ export function valueType(value: unknown): string {
   return typeof value
 }
 
+export function inlineEditable(value: unknown) {
+  return value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+}
+
+export type Coerced = { ok: true; value: unknown } | { ok: false; expected: 'number' | 'boolean' }
+
+// Keep the field's existing BSON type. Typing 123 into a string field must stay a string,
+// otherwise editing one cell silently changes the shape of the document.
+export function coerceLike(original: unknown, text: string): Coerced {
+  const trimmed = text.trim()
+  if (typeof original === 'number') {
+    const value = Number(trimmed)
+    return trimmed !== '' && Number.isFinite(value) ? { ok: true, value } : { ok: false, expected: 'number' }
+  }
+  if (typeof original === 'boolean') {
+    if (trimmed.toLowerCase() === 'true') return { ok: true, value: true }
+    if (trimmed.toLowerCase() === 'false') return { ok: true, value: false }
+    return { ok: false, expected: 'boolean' }
+  }
+  if (original === null) {
+    if (trimmed === '' || trimmed === 'null') return { ok: true, value: null }
+    if (trimmed.toLowerCase() === 'true') return { ok: true, value: true }
+    if (trimmed.toLowerCase() === 'false') return { ok: true, value: false }
+    const value = Number(trimmed)
+    if (Number.isFinite(value)) return { ok: true, value }
+    return { ok: true, value: text }
+  }
+  return { ok: true, value: text }
+}
+
 export function buildTreeRows(value: unknown, path = '', depth = 0): TreeRow[] {
   if (!isRecord(value) && !Array.isArray(value)) return []
   const entries = Array.isArray(value) ? value.map((item, index) => [String(index), item] as const) : Object.entries(value)

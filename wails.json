@@ -2,10 +2,17 @@
   "$schema": "https://wails.io/schemas/config.v2.json",
   "name": "bson-desk",
   "outputfilename": "BSON Desk",
-  "frontend:install": "npm install",
+  "frontend:install": "npm ci",
   "frontend:build": "npm run build",
   "frontend:dev:watcher": "npm run dev",
   "frontend:dev:serverUrl": "auto",
+  "info": {
+    "productName": "BSON Desk",
+    "productVersion": "0.1.0",
+    "companyName": "BSON Desk Contributors",
+    "copyright": "Copyright BSON Desk Contributors",
+    "comments": "Open-source MongoDB desktop client"
+  },
   "author": {
     "name": "BSON Desk Contributors",
     "email": ""

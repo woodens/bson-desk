@@ -85,6 +85,11 @@ type Manager struct {
 	vault      vault.Store
 	connector  Connector
 	active     map[string]Client
+	pending    map[string]*connectionAttempt // guarded by profileMu
+}
+
+type connectionAttempt struct {
+	cancel context.CancelFunc
 }
 
 func NewManager(secretStore vault.Store, connector Connector) *Manager {
@@ -108,6 +113,7 @@ func NewManagerWithRepository(repository Repository, secretStore vault.Store, co
 		vault:      secretStore,
 		connector:  connector,
 		active:     make(map[string]Client),
+		pending:    make(map[string]*connectionAttempt),
 	}
 }
 
@@ -196,6 +202,12 @@ func (manager *Manager) SaveConnection(ctx context.Context, input SaveConnection
 		return SavedConnection{}, err
 	}
 
+	if !isNew && (existing.URI != saved.URI || existing.Username != saved.Username ||
+		existing.AuthenticationDatabase != saved.AuthenticationDatabase ||
+		previousPasswordExists != desiredPasswordExists || previousPassword != desiredPassword) {
+		manager.cancelConnectionAttempt(id)
+		manager.closeClient(manager.takeActiveClient(id))
+	}
 	return saved, nil
 }
 
@@ -293,10 +305,8 @@ func (manager *Manager) DeleteConnection(ctx context.Context, id string) error {
 		return err
 	}
 
-	manager.mu.Lock()
-	client := manager.active[id]
-	delete(manager.active, id)
-	manager.mu.Unlock()
+	manager.cancelConnectionAttempt(id)
+	client := manager.takeActiveClient(id)
 
 	var disconnectErr error
 	if client != nil {
@@ -327,57 +337,107 @@ func (manager *Manager) IsConnected(id string) bool {
 }
 
 func (manager *Manager) Connect(ctx context.Context, id string) error {
-	saved, err := manager.connection(id)
-	if err != nil {
-		return err
-	}
-
-	password := ""
-	if saved.HasPassword {
-		password, err = manager.vault.Get(ctx, secretKey(id))
-		if err != nil {
-			return err
-		}
-	}
-	uri, err := resolvedConnectionURI(saved, password)
-	if err != nil {
-		return err
-	}
-
 	timeoutCtx, cancel := manager.timeoutContext(ctx)
 	defer cancel()
+	attempt := &connectionAttempt{cancel: cancel}
+	uri, err := manager.beginConnection(ctx, id, attempt)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		manager.profileMu.Lock()
+		if manager.pending[id] == attempt {
+			delete(manager.pending, id)
+		}
+		manager.profileMu.Unlock()
+	}()
 
 	client, err := manager.connector(timeoutCtx, uri)
 	if err != nil {
 		return err
 	}
 	if err := client.Ping(timeoutCtx); err != nil {
-		_ = client.Disconnect(context.Background())
+		manager.closeClient(client)
 		return err
 	}
 
+	manager.profileMu.Lock()
+	if manager.pending[id] != attempt || timeoutCtx.Err() != nil {
+		manager.profileMu.Unlock()
+		manager.closeClient(client)
+		return errors.New("connection attempt expired or was cancelled")
+	}
 	manager.mu.Lock()
 	previous := manager.active[id]
 	manager.active[id] = client
 	manager.mu.Unlock()
-	if previous != nil {
-		disconnectCtx, disconnectCancel := context.WithTimeout(context.Background(), manager.effectiveTimeout())
-		_ = previous.Disconnect(disconnectCtx)
-		disconnectCancel()
-	}
-
+	delete(manager.pending, id)
+	manager.profileMu.Unlock()
+	manager.closeClient(previous)
 	return nil
 }
 
-func (manager *Manager) Disconnect(ctx context.Context, id string) error {
-	manager.mu.Lock()
-	client, ok := manager.active[id]
-	if ok {
-		delete(manager.active, id)
-	}
-	manager.mu.Unlock()
+func (manager *Manager) beginConnection(ctx context.Context, id string, attempt *connectionAttempt) (string, error) {
+	manager.profileMu.Lock()
+	defer manager.profileMu.Unlock()
 
-	if !ok {
+	saved, err := manager.repository.Get(ctx, id)
+	if err != nil {
+		return "", err
+	}
+
+	password := ""
+	if saved.HasPassword {
+		password, err = manager.vault.Get(ctx, secretKey(id))
+		if err != nil {
+			return "", err
+		}
+	}
+	uri, err := resolvedConnectionURI(saved, password)
+	if err != nil {
+		return "", err
+	}
+	manager.cancelConnectionAttempt(id)
+	manager.pending[id] = attempt
+	return uri, nil
+}
+
+func (manager *Manager) cancelConnectionAttempt(id string) bool {
+	if attempt := manager.pending[id]; attempt != nil {
+		delete(manager.pending, id)
+		attempt.cancel()
+		return true
+	}
+	return false
+}
+
+func (manager *Manager) takeActiveClient(id string) Client {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	client := manager.active[id]
+	delete(manager.active, id)
+	return client
+}
+
+func (manager *Manager) closeClient(client Client) {
+	if client == nil {
+		return
+	}
+	ctx, cancel := manager.timeoutContext(context.Background())
+	defer cancel()
+	_ = client.Disconnect(ctx)
+}
+
+func (manager *Manager) Disconnect(ctx context.Context, id string) error {
+	manager.profileMu.Lock()
+	cancelled := manager.cancelConnectionAttempt(id)
+	client := manager.takeActiveClient(id)
+	manager.profileMu.Unlock()
+
+	if client == nil {
+		if cancelled {
+			return nil
+		}
 		return ErrNotConnected
 	}
 
@@ -538,7 +598,7 @@ type normalizedConnection struct {
 func normalizeConnectionInput(input SaveConnectionInput) (normalizedConnection, error) {
 	parsed, err := url.Parse(strings.TrimSpace(input.URI))
 	if err != nil {
-		return normalizedConnection{}, fmt.Errorf("parse connection uri: %w", err)
+		return normalizedConnection{}, errors.New("invalid MongoDB connection URI")
 	}
 	if parsed.Scheme != "mongodb" && parsed.Scheme != "mongodb+srv" {
 		return normalizedConnection{}, fmt.Errorf("unsupported connection scheme %q", parsed.Scheme)
@@ -562,15 +622,32 @@ func normalizeConnectionInput(input SaveConnectionInput) (normalizedConnection, 
 	}
 
 	authenticationDatabase := strings.TrimSpace(input.AuthenticationDatabase)
-	query := parsed.Query()
-	uriAuthenticationDatabase := strings.TrimSpace(query.Get("authSource"))
+	query, err := connectionQuery(parsed)
+	if err != nil {
+		return normalizedConnection{}, err
+	}
+	uriAuthenticationDatabase := ""
+	for key, values := range query {
+		if !strings.EqualFold(key, "authSource") {
+			continue
+		}
+		for _, value := range values {
+			value = strings.TrimSpace(value)
+			if uriAuthenticationDatabase != "" && value != "" && uriAuthenticationDatabase != value {
+				return normalizedConnection{}, errors.New("conflicting authSource options in connection URI")
+			}
+			if value != "" {
+				uriAuthenticationDatabase = value
+			}
+		}
+		query.Del(key)
+	}
 	if authenticationDatabase != "" && uriAuthenticationDatabase != "" && authenticationDatabase != uriAuthenticationDatabase {
 		return normalizedConnection{}, errors.New("authentication database conflicts with authSource in connection URI")
 	}
 	if authenticationDatabase == "" {
 		authenticationDatabase = uriAuthenticationDatabase
 	}
-	query.Del("authSource")
 	parsed.RawQuery = query.Encode()
 
 	return normalizedConnection{
@@ -581,13 +658,40 @@ func normalizeConnectionInput(input SaveConnectionInput) (normalizedConnection, 
 	}, nil
 }
 
+func connectionQuery(parsed *url.URL) (url.Values, error) {
+	query, err := url.ParseQuery(strings.ReplaceAll(parsed.RawQuery, ";", "&"))
+	if err != nil {
+		return nil, errors.New("invalid MongoDB connection URI options")
+	}
+	for key, values := range query {
+		switch strings.ToLower(key) {
+		case "tlscertificatekeyfilepassword", "sslclientcertificatekeypassword":
+			return nil, errors.New("certificate passwords are not supported in saved connection URIs")
+		case "authmechanismproperties":
+			for _, value := range values {
+				for _, property := range strings.Split(value, ",") {
+					name, _, _ := strings.Cut(property, ":")
+					if strings.EqualFold(strings.TrimSpace(name), "AWS_SESSION_TOKEN") {
+						return nil, errors.New("AWS session tokens are not supported in saved connection URIs")
+					}
+				}
+			}
+		}
+	}
+	return query, nil
+}
+
 func resolvedConnectionURI(saved SavedConnection, password string) (string, error) {
 	parsed, err := url.Parse(saved.URI)
 	if err != nil {
-		return "", fmt.Errorf("parse saved connection uri: %w", err)
+		return "", errors.New("invalid saved MongoDB connection URI")
 	}
 	if parsed.Scheme != "mongodb" && parsed.Scheme != "mongodb+srv" {
 		return "", fmt.Errorf("unsupported connection scheme %q", parsed.Scheme)
+	}
+	query, err := connectionQuery(parsed)
+	if err != nil {
+		return "", err
 	}
 	if saved.Username != "" {
 		if saved.HasPassword {
@@ -597,7 +701,6 @@ func resolvedConnectionURI(saved SavedConnection, password string) (string, erro
 		}
 	}
 	if saved.AuthenticationDatabase != "" {
-		query := parsed.Query()
 		query.Set("authSource", saved.AuthenticationDatabase)
 		parsed.RawQuery = query.Encode()
 	}
@@ -620,10 +723,6 @@ func RedactConnectionURI(rawURI string) (string, error) {
 	redacted := parsed.String()
 	prefix := parsed.Scheme + "://"
 	return prefix + "<credentials>@" + strings.TrimPrefix(redacted, prefix), nil
-}
-
-func (manager *Manager) connection(id string) (SavedConnection, error) {
-	return manager.repository.Get(context.Background(), id)
 }
 
 func (manager *Manager) activeClient(id string) (Client, error) {

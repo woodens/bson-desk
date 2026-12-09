@@ -66,4 +66,35 @@ describe('App', () => {
     expect(wrapper.get('[role="dialog"]').isVisible()).toBe(true)
     expect(wrapper.get('[role="alert"]').text()).toContain('Authentication failed')
   })
+
+  it('keeps the confirmed document fixed when the background selection changes', async () => {
+    api.listConnections.mockResolvedValue([profile])
+    api.isConnected.mockResolvedValue(true)
+    api.listDatabases.mockResolvedValue(['sample'])
+    api.listCollections.mockResolvedValue(['items'])
+    const documents = ['a', 'b'].map((id) => ({
+      identity: JSON.stringify({ _id: id }),
+      document: JSON.stringify({ _id: id }),
+    }))
+    api.findDocuments.mockResolvedValue({ documents, count: 2, total: 2, skip: 0, limit: 100 })
+    api.getDocument.mockImplementation(async (_target, identity) => documents.find((row) => row.identity === identity))
+    const wrapper = mount(App)
+    await flushPromises()
+    await wrapper.get('.database-node').trigger('click')
+    await flushPromises()
+    await wrapper.get('.collection-node').trigger('click')
+    await flushPromises()
+    const [first, second] = wrapper.findAll('.data-grid tbody tr')
+    await first.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-action="delete-document"]').trigger('click')
+    await second.trigger('click')
+    await flushPromises()
+
+    expect.soft(wrapper.get('.delete-identity').text()).toBe(documents[0].identity)
+    await wrapper.get('.confirm-dialog [data-action="confirm"]').trigger('click')
+    await flushPromises()
+    expect(api.deleteDocument).toHaveBeenCalledWith({ connectionId: 'local', database: 'sample', collection: 'items' }, documents[0].identity)
+    wrapper.unmount()
+  })
 })

@@ -14,6 +14,7 @@ type FileRepository struct {
 	mu      sync.RWMutex
 	path    string
 	entries []Entry
+	loadErr error
 }
 
 func NewFileRepository(path string) (*FileRepository, error) {
@@ -23,10 +24,12 @@ func NewFileRepository(path string) (*FileRepository, error) {
 		return repository, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("load query history: %w", err)
+		repository.loadErr = fmt.Errorf("load query history: %w", err)
+		return repository, repository.loadErr
 	}
 	if err := json.Unmarshal(payload, &repository.entries); err != nil {
-		return nil, fmt.Errorf("load query history: parse JSON: %w", err)
+		repository.loadErr = fmt.Errorf("load query history: parse JSON: %w", err)
+		return repository, repository.loadErr
 	}
 	if len(repository.entries) > MaxEntries {
 		repository.entries = repository.entries[:MaxEntries]
@@ -37,12 +40,18 @@ func NewFileRepository(path string) (*FileRepository, error) {
 func (repository *FileRepository) List(context.Context) ([]Entry, error) {
 	repository.mu.RLock()
 	defer repository.mu.RUnlock()
+	if repository.loadErr != nil {
+		return nil, repository.loadErr
+	}
 	return append([]Entry(nil), repository.entries...), nil
 }
 
 func (repository *FileRepository) Append(_ context.Context, entry Entry) error {
 	repository.mu.Lock()
 	defer repository.mu.Unlock()
+	if repository.loadErr != nil {
+		return repository.loadErr
+	}
 	entries := make([]Entry, 0, min(MaxEntries, len(repository.entries)+1))
 	entries = append(entries, entry)
 	entries = append(entries, repository.entries...)
@@ -63,6 +72,7 @@ func (repository *FileRepository) Clear(context.Context) error {
 		return err
 	}
 	repository.entries = nil
+	repository.loadErr = nil
 	return nil
 }
 

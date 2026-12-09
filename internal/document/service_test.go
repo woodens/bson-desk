@@ -143,6 +143,16 @@ func TestFindParsesFilterAndReturnsRelaxedExtendedJSON(t *testing.T) {
 	}
 }
 
+func TestFindReturnsToLastPageAfterResultsShrink(t *testing.T) {
+	reader := &fakeRawReader{total: 49}
+	page, err := NewService(reader).Find(context.Background(), FindInput{
+		ConnectionID: "local", Database: "db", Collection: "items", Skip: 50, Limit: 25,
+	})
+	if err != nil || page.Skip != 25 || reader.options.Skip != 25 {
+		t.Fatalf("expected last valid page, got page=%#v options=%#v err=%v", page, reader.options, err)
+	}
+}
+
 func TestFindRejectsProjectionThatExcludesID(t *testing.T) {
 	t.Parallel()
 
@@ -196,7 +206,7 @@ func TestIdentityRequiresExactlyOneIDField(t *testing.T) {
 func TestFindParsesAdvancedOptions(t *testing.T) {
 	t.Parallel()
 
-	reader := &fakeRawReader{}
+	reader := &fakeRawReader{total: 73}
 	service := NewService(reader)
 	_, err := service.Find(context.Background(), FindInput{
 		ConnectionID: "local",
@@ -298,6 +308,11 @@ func TestReplaceUsesOriginalIdentityAndRemovesReplacementID(t *testing.T) {
 	replacement, replacementOK := reader.replacement.(bson.D)
 	if !filterOK || len(filter) != 1 || filter[0].Key != "_id" {
 		t.Fatalf("unexpected update filter: %#v", reader.replaceFilter)
+	}
+	equality, ok := filter[0].Value.(bson.D)
+	originalID, _ := bson.ObjectIDFromHex("573a1390f29313caabcd42e8")
+	if !ok || len(equality) != 1 || equality[0].Key != "$eq" || equality[0].Value != originalID {
+		t.Fatalf("expected literal match on original identity: %#v", filter)
 	}
 	if !replacementOK || len(replacement) != 1 || replacement[0].Key != "title" {
 		t.Fatalf("unexpected replacement: %#v", reader.replacement)

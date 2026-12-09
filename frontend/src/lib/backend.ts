@@ -135,9 +135,11 @@ export function createPreviewBackend(): Backend {
       if (projection._id === 0 || projection._id === false) throw new Error('Projection cannot exclude _id')
       let documents = rows(input).filter((row) => matchesFilter(parseDocument(row.document), filter))
       const total = documents.length
-      documents = sortDocuments(documents, sort).slice(input.skip, input.skip + input.limit).map((row) => projectDocument(row, projection))
+      const skip = input.skip >= total ? Math.floor(Math.max(0, total - 1) / input.limit) * input.limit : input.skip
+      documents = sortDocuments(documents, sort).slice(skip, skip + input.limit).map((row) => projectDocument(row, projection))
       const entry: QueryHistoryEntry = {
         ...input,
+        skip,
         id: randomID(),
         executedAt: new Date().toISOString(),
         durationMilliseconds: Math.max(1, Math.round(performance.now() - started)),
@@ -145,7 +147,7 @@ export function createPreviewBackend(): Backend {
         total,
       }
       history = [entry, ...history].slice(0, 50)
-      return { documents, count: documents.length, total, skip: input.skip, limit: input.limit }
+      return { documents, count: documents.length, total, skip, limit: input.limit }
     },
     async getDocument(target, identity) {
       const row = rows(target).find((item) => item.identity === identity)

@@ -164,7 +164,11 @@ func (service *Service) Find(ctx context.Context, input FindInput) (Page, error)
 	if err != nil {
 		return Page{}, err
 	}
-	options := connection.FindOptions{Filter: filter, Skip: input.Skip, Limit: limit}
+	skip := input.Skip
+	if skip >= total {
+		skip = max(0, total-1) / limit * limit
+	}
+	options := connection.FindOptions{Filter: filter, Skip: skip, Limit: limit}
 	if len(sortDocument) > 0 {
 		options.Sort = sortDocument
 	}
@@ -180,7 +184,7 @@ func (service *Service) Find(ctx context.Context, input FindInput) (Page, error)
 		Documents: make([]DocumentRow, 0, len(documents)),
 		Count:     len(documents),
 		Total:     total,
-		Skip:      input.Skip,
+		Skip:      skip,
 		Limit:     limit,
 	}
 	for _, raw := range documents {
@@ -356,7 +360,8 @@ func parseIdentity(value string) (bson.D, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return identity, encoded, nil
+	filter := bson.D{{Key: "_id", Value: bson.D{{Key: "$eq", Value: identity[0].Value}}}}
+	return filter, encoded, nil
 }
 
 func identityFromRaw(raw bson.Raw) (string, error) {

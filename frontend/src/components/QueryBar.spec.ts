@@ -3,6 +3,12 @@ import { describe, expect, it } from 'vitest'
 import QueryBar from './QueryBar.vue'
 
 describe('QueryBar', () => {
+  it('returns to the first page when the page size changes', async () => {
+    const wrapper = mount(QueryBar, { props: { modelValue: { filter: '{}', sort: '{}', projection: '{}', skip: 100, limit: 100 }, loading: false } })
+    await wrapper.get('select').setValue('250')
+    expect(wrapper.emitted('update:modelValue')?.[0]?.[0]).toMatchObject({ skip: 0, limit: 250 })
+  })
+
   it('emits advanced query options from one surface', async () => {
     const wrapper = mount(QueryBar, { props: { modelValue: { filter: '{}', sort: '{}', projection: '{}', skip: 0, limit: 25 }, loading: false } })
     await wrapper.get('[data-action="advanced"]').trigger('click')

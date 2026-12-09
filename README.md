@@ -34,22 +34,29 @@ Go Driver, and a Vue 3 + TypeScript frontend, packaged as a single native binary
 
 **Working today**
 
-- Create and save MongoDB connections; connect, disconnect, and ping
+- Persist MongoDB connection profiles; create, edit, duplicate, test, connect,
+  disconnect, and delete them
+- Store connection passwords in the operating system credential store rather than
+  plaintext metadata
 - Browse the server → database → collection tree
-- List and page through documents in a collection
-- Grid, Tree, and JSON views for document inspection
-- Edit and save an individual document
+- Filter, sort, project, skip, count, and page through collection documents
+- Inspect the projected grid row as a complete document in Tree or JSON mode
+- Insert, duplicate, replace, and explicitly confirm deletion of one document using
+  MongoDB Extended JSON
+- Inspect real index metadata and restore or rerun the latest 50 successful queries
+- Work across collection tabs with a resizable grid, light/dark themes, and
+  English, Simplified Chinese, Japanese, or French
 
-**Not implemented yet**
+**Deliberately deferred**
 
-- OS keychain credential storage (secrets are currently held in memory only)
-- Insert, delete, and bulk operations with confirmation flows
-- Index and query builders, saved query history
-- Import/export and `mongodump` / `mongorestore` integration
-- Chinese UI localization
+- File import/export and `mongodump`, `mongorestore`, `mongoimport`, or `mongoexport`
+- Script-file execution and an aggregation pipeline editor
+- Index creation or deletion
+- SSH tunnels and advanced TLS configuration
+- Bulk document mutation
 
-See the [design spec](docs/superpowers/specs/2026-06-17-bson-desk-navicat-inspired-workbench-design.md)
-for the full target architecture.
+See the [core usability design](docs/superpowers/specs/2026-08-12-bson-desk-core-usability-design.md)
+for the implemented scope and safety boundaries.
 
 ## Design Principles
 
@@ -65,13 +72,13 @@ for the full target architecture.
 | Tool | Version |
 | --- | --- |
 | Go | 1.23 or newer |
-| Node.js | 20 or newer |
+| Node.js | 22.12 or newer |
 | Wails CLI | v2.12 or newer |
 
 Install the Wails CLI and verify your toolchain:
 
 ```bash
-go install github.com/wailsapp/wails/v2/cmd/wails@latest
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
 wails doctor
 ```
 
@@ -101,9 +108,9 @@ for cross-compilation caveats.
 Run the checks that reviewers expect before opening a pull request:
 
 ```bash
-go test ./...                        # Go unit tests
-npm --prefix frontend run test:unit  # frontend shell contract check
+npm --prefix frontend run test:unit  # frontend component and workflow tests
 npm --prefix frontend run build      # type-check and bundle
+go test ./...                        # Go unit tests, embedding the frontend build
 git diff --check                     # whitespace errors
 ```
 
@@ -122,8 +129,9 @@ BSON_DESK_TEST_MONGODB_URI="mongodb://localhost:27017" go test ./...
 ├── main.go              # application entrypoint and window options
 ├── internal/
 │   ├── connection/      # connection manager and MongoDB client lifecycle
-│   ├── document/        # document find/update service
-│   └── vault/           # credential storage abstraction
+│   ├── document/        # BSON-safe queries and single-document CRUD
+│   ├── history/         # bounded successful-query history
+│   └── vault/           # OS credential-store abstraction
 ├── frontend/            # Vue 3 + TypeScript client
 ├── build/               # platform packaging assets and icons
 └── docs/                # design specs and research notes

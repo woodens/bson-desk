@@ -33,21 +33,24 @@ BSON Desk 是一个跨平台的 MongoDB 桌面工作台，面向每天与集合�
 
 **已经可用**
 
-- 新建并保存 MongoDB 连接，支持连接、断开与 ping
+- 持久保存 MongoDB 连接配置，支持新建、编辑、复制、测试、连接、断开和删除
+- 密码存入操作系统凭据存储，不写入明文连接配置
 - 浏览 服务器 → 数据库 → 集合 的对象树
-- 列出并分页浏览集合中的文档
-- 文档的 Grid、Tree、JSON 三种视图
-- 编辑并保存单个文档
+- 使用过滤、排序、投影、Skip、总数和分页浏览集合文档
+- 在网格旁通过 Tree 或 JSON 检查器查看完整文档，不受网格投影影响
+- 使用 MongoDB Extended JSON 插入、复制、替换和确认删除单个文档
+- 查看真实索引元数据，并恢复或重新运行最近 50 条成功查询
+- 使用集合多标签和可调整尺寸的网格，支持浅色、深色主题及中文、英语、日语、法语界面
 
-**尚未实现**
+**明确延期**
 
-- 通过操作系统钥匙串存储凭据（目前仅保存在内存中）
-- 插入、删除与批量操作的确认流程
-- 索引与查询构建器、查询历史
-- 导入导出以及 `mongodump` / `mongorestore` 集成
-- 中文界面本地化
+- 文件导入导出及 `mongodump`、`mongorestore`、`mongoimport`、`mongoexport`
+- 脚本文件执行和聚合管道编辑器
+- 索引新建与删除
+- SSH 隧道和高级 TLS 配置
+- 批量文档修改
 
-完整的目标架构见[设计方案](docs/superpowers/specs/2026-06-17-bson-desk-navicat-inspired-workbench-design.md)。
+本轮已经实现的范围和安全边界见[核心可用性设计](docs/superpowers/specs/2026-08-12-bson-desk-core-usability-design.md)。
 
 ## 设计原则
 
@@ -62,13 +65,13 @@ BSON Desk 是一个跨平台的 MongoDB 桌面工作台，面向每天与集合�
 | 工具 | 版本 |
 | --- | --- |
 | Go | 1.23 及以上 |
-| Node.js | 20 及以上 |
+| Node.js | 22.12 及以上 |
 | Wails CLI | v2.12 及以上 |
 
 安装 Wails CLI 并检查工具链：
 
 ```bash
-go install github.com/wailsapp/wails/v2/cmd/wails@latest
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
 wails doctor
 ```
 
@@ -97,9 +100,9 @@ wails build
 提交 Pull Request 前请运行以下检查：
 
 ```bash
-go test ./...                        # Go 单元测试
-npm --prefix frontend run test:unit  # 前端外壳契约检查
+npm --prefix frontend run test:unit  # 前端组件与工作流测试
 npm --prefix frontend run build      # 类型检查与打包
+go test ./...                        # Go 单元测试，嵌入已打包的前端
 git diff --check                     # 空白字符问题
 ```
 
@@ -117,8 +120,9 @@ BSON_DESK_TEST_MONGODB_URI="mongodb://localhost:27017" go test ./...
 ├── main.go              # 程序入口与窗口配置
 ├── internal/
 │   ├── connection/      # 连接管理与 MongoDB 客户端生命周期
-│   ├── document/        # 文档查询与更新服务
-│   └── vault/           # 凭据存储抽象
+│   ├── document/        # BSON 安全查询与单文档增删改
+│   ├── history/         # 有数量上限的成功查询历史
+│   └── vault/           # 操作系统凭据存储抽象
 ├── frontend/            # Vue 3 + TypeScript 客户端
 ├── build/               # 各平台打包资源与图标
 └── docs/                # 设计方案与调研记录
