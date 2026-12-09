@@ -7,15 +7,19 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:unit": "node scripts/check-app-shell.mjs"
+    "test:unit": "vitest run"
   },
   "dependencies": {
-    "vue": "^3.5.38"
+    "lucide-vue-next": "^0.577.0",
+    "vue": "^3.5.47"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.7",
+    "@vue/test-utils": "^2.4.11",
+    "happy-dom": "^21.0.4",
     "typescript": "^6.0.3",
-    "vite": "^8.0.16",
+    "vite": "^8.4.2",
+    "vitest": "^4.1.12",
     "vue-tsc": "^3.3.5"
   }
 }
